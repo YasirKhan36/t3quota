@@ -163,6 +163,19 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
         NotifyStatusChanged();
     }
 
+    internal void LoadSampleSnapshotsForPreview(
+        IReadOnlyList<Provider> providers,
+        IReadOnlyDictionary<Provider, Snapshot> snapshots)
+    {
+        _providers = providers;
+        _snapshots.Clear();
+        _errors.Clear();
+        foreach (var (provider, snapshot) in snapshots)
+            _snapshots[provider] = snapshot;
+        RebuildCards();
+        NotifyStatusChanged();
+    }
+
     public void ReadT3Caches(T3Installation? installation = null)
     {
         installation ??= new T3Installation(_settings);

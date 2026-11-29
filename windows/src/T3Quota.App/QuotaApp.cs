@@ -11,6 +11,7 @@ namespace T3Quota.App;
 internal sealed class QuotaApp : Application
 {
     private readonly bool _openSettingsOnStartup;
+    private readonly string? _screenshotOutputDir;
     private readonly SettingsStore _settingsStore;
     private readonly ThemeManager _themeManager;
     private readonly QuotaViewModel _model;
@@ -27,9 +28,10 @@ internal sealed class QuotaApp : Application
     private RegisteredWaitHandle? _activateRegistration;
     private RegisteredWaitHandle? _settingsRegistration;
 
-    public QuotaApp(bool openSettingsOnStartup)
+    public QuotaApp(bool openSettingsOnStartup, string? screenshotOutputDir = null)
     {
         _openSettingsOnStartup = openSettingsOnStartup;
+        _screenshotOutputDir = screenshotOutputDir;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         _settingsStore = new SettingsStore();
@@ -40,7 +42,7 @@ internal sealed class QuotaApp : Application
     private AppearancePreference ActiveAppearance =>
         _previewAppearance ?? _model.Settings.Appearance;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -48,6 +50,25 @@ internal sealed class QuotaApp : Application
         {
             Source = new Uri("pack://application:,,,/Themes/AppResources.xaml", UriKind.Absolute)
         });
+
+        if (_screenshotOutputDir is not null)
+        {
+            var exitCode = 1;
+            try
+            {
+                exitCode = await ScreenshotCapture.CaptureAllAsync(this, _themeManager, _screenshotOutputDir);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.ToString());
+                Console.Error.Flush();
+            }
+            finally
+            {
+                Shutdown(exitCode);
+            }
+            return;
+        }
 
         _themeManager.Apply(ActiveAppearance, this);
         _themeManager.ThemeChanged += OnThemeChanged;

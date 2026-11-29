@@ -21,6 +21,13 @@ internal static class Program
             return RunCheckCli(args);
         }
 
+        var screenshotDir = GetArgumentValue(args, "--capture-screenshots");
+        if (screenshotDir is not null)
+        {
+            var captureApp = new QuotaApp(openSettingsOnStartup: false, screenshotOutputDir: screenshotDir);
+            return captureApp.Run();
+        }
+
         var openSettings = args.Contains("--settings", StringComparer.Ordinal);
         using var mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var isFirstInstance);
         if (!isFirstInstance)
@@ -31,6 +38,16 @@ internal static class Program
 
         var app = new QuotaApp(openSettings);
         return app.Run();
+    }
+
+    private static string? GetArgumentValue(string[] args, string flag)
+    {
+        for (var i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], flag, StringComparison.Ordinal))
+                return args[i + 1];
+        }
+        return null;
     }
 
     private static int RunCheckCli(string[] args)

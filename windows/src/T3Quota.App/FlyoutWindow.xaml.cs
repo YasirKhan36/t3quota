@@ -15,6 +15,7 @@ internal partial class FlyoutWindow : Window
     private readonly ThemeManager _themeManager;
     private readonly Action _openSettings;
     private readonly Action _quit;
+    private readonly bool _dismissOnDeactivate;
 
     private NativeMethods.POINT? _lastAnchor;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
@@ -24,13 +25,15 @@ internal partial class FlyoutWindow : Window
         QuotaViewModel model,
         ThemeManager themeManager,
         Action openSettings,
-        Action quit)
+        Action quit,
+        bool dismissOnDeactivate = true)
     {
         InitializeComponent();
         _model = model;
         _themeManager = themeManager;
         _openSettings = openSettings;
         _quit = quit;
+        _dismissOnDeactivate = dismissOnDeactivate;
         DataContext = _model;
 
         SourceInitialized += (_, _) => _themeManager.ApplyToWindow(this);
@@ -87,7 +90,7 @@ internal partial class FlyoutWindow : Window
 
     private void OnFlyoutDeactivated(object? sender, EventArgs e)
     {
-        if (_isOptionsMenuOpen)
+        if (!_dismissOnDeactivate || _isOptionsMenuOpen)
             return;
 
         _lastDeactivatedUtc = DateTime.UtcNow;
