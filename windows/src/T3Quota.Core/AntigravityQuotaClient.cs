@@ -397,15 +397,20 @@ public sealed partial class AntigravityQuotaClient
                 // Ignore if already closed.
             }
 
-            var stdoutTask = process.StandardOutput.ReadToEndAsync();
-            var stderrTask = process.StandardError.ReadToEndAsync();
-
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             linkedCts.CancelAfter(Timeout);
 
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(linkedCts.Token);
+            var stderrTask = process.StandardError.ReadToEndAsync(linkedCts.Token);
+
+            string stdout;
             try
             {
-                process.WaitForExitAsync(linkedCts.Token).GetAwaiter().GetResult();
+                Task.WhenAll(process.WaitForExitAsync(linkedCts.Token), stdoutTask, stderrTask)
+                    .WaitAsync(linkedCts.Token)
+                    .GetAwaiter()
+                    .GetResult();
+                stdout = stdoutTask.GetAwaiter().GetResult();
             }
             catch (OperationCanceledException)
             {
@@ -414,9 +419,6 @@ public sealed partial class AntigravityQuotaClient
                     throw;
                 throw new LimitsUnavailableException("Gemini quota unavailable. Check your T3 sign-in and retry.");
             }
-
-            var stdout = stdoutTask.GetAwaiter().GetResult();
-            _ = stderrTask.GetAwaiter().GetResult();
 
             if (process.ExitCode != 0)
                 throw new LimitsUnavailableException("Gemini quota unavailable. Check your T3 sign-in and retry.");

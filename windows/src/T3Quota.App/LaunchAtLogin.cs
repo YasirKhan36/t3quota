@@ -14,11 +14,19 @@ internal static class LaunchAtLogin
     {
         get
         {
+            var exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath))
+                return false;
+
             try
             {
                 using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-                var value = key?.GetValue(ValueName) as string;
-                return !string.IsNullOrWhiteSpace(value);
+                var value = (key?.GetValue(ValueName) as string)?.Trim();
+                if (string.IsNullOrWhiteSpace(value))
+                    return false;
+
+                var unquoted = value.Trim('"');
+                return string.Equals(unquoted, exePath, StringComparison.OrdinalIgnoreCase);
             }
             catch
             {

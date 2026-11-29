@@ -83,6 +83,7 @@ internal static class Program
     {
         try
         {
+            NativeMethods.AllowSetForegroundWindow(NativeMethods.ASFW_ANY);
             using var handle = EventWaitHandle.OpenExisting(eventName);
             handle.Set();
         }

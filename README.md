@@ -62,8 +62,8 @@ Check what t3quota reads from your setup (exits nonzero if a visible provider is
 ```
 
 ```powershell
-# Windows
-"$env:LOCALAPPDATA\Programs\t3quota\t3quota.exe" --check
+# Windows (piping to Out-Host makes PowerShell wait and set $LASTEXITCODE)
+& "$env:LOCALAPPDATA\Programs\t3quota\t3quota.exe" --check | Out-Host
 ```
 
 Build and run the smoke tests without real accounts:

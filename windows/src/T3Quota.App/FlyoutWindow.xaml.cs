@@ -69,6 +69,9 @@ internal partial class FlyoutWindow : Window
         UpdateLayout();
         _themeManager.ApplyToWindow(this);
         FlyoutPositioner.PositionNearAnchor(this, _lastAnchor);
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            NativeMethods.SetForegroundWindow(hwnd);
         Activate();
     }
 
