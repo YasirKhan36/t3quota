@@ -201,15 +201,16 @@ private struct QuotaLimitRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
-                if isLow {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(monochrome ? Color.secondary : Color.orange)
-                        .accessibilityLabel("Low quota")
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if isLow {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(monochrome ? Color.secondary : Color.orange)
+                            .accessibilityLabel("Low quota")
+                    }
+                    Text(limit.remaining / 100, format: .percent.precision(.fractionLength(0...1)))
+                        .font(.caption.weight(.semibold).monospacedDigit())
                 }
-                Text(limit.remaining / 100, format: .percent.precision(.fractionLength(0...1)))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .frame(minWidth: 38, alignment: .trailing)
             }
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {

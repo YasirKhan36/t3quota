@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+caller_pwd="$PWD"
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+repo_root="$(cd "$script_dir/.." && pwd -P)"
+cd "$script_dir"
 
 bundle_id="local.t3quota"
 mode="install"
@@ -10,7 +13,7 @@ open_after=true
 
 usage() {
     cat <<'USAGE'
-Usage: bash install.sh [options]
+Usage: bash macos/install.sh [options]
 
 Options:
   --applications      Install or uninstall in /Applications instead of ~/Applications
@@ -95,7 +98,9 @@ case "$mode" in
         version="$(sed -n 's/.*CFBundleShortVersionString.*<string>\([^<]*\)<\/string>.*/\1/p' build.sh | head -n 1)"
         version="${version:-1.0.0}"
         if [[ -z "$dmg_output" ]]; then
-            dmg_output="$PWD/.build/t3quota-${version}-universal.dmg"
+            dmg_output="$repo_root/.build/t3quota-${version}-universal.dmg"
+        elif [[ "$dmg_output" != /* ]]; then
+            dmg_output="$caller_pwd/$dmg_output"
         fi
         mkdir -p "$(dirname "$dmg_output")"
         dmg_dir="$(cd "$(dirname "$dmg_output")" && pwd -P)"

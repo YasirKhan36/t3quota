@@ -1,6 +1,12 @@
 .DS_Store
 *.app/
+!windows/src/T3Quota.App/
 *.dmg
 .build/
 dist/
 DerivedData/
+bin/
+obj/
+TestResults/
+*.user
+__pycache__/
