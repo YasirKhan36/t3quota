@@ -6,11 +6,11 @@
   "architecture": {
     "64bit": {
       "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.0.0/t3quota-v1.0.0-windows-x64.zip",
-      "hash": ""
+      "hash": "d7252338c72e871ed16d47532bb5e66dba36694102d5a6b80efa2e6041237c98"
     },
     "arm64": {
       "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.0.0/t3quota-v1.0.0-windows-arm64.zip",
-      "hash": ""
+      "hash": "33d1a2aa33aa6db6db99b0451389bdad4657587bbfc5754d6ff2518f2d2f217f"
     }
   },
   "bin": "t3quota.exe",
