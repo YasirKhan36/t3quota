@@ -1,0 +1,24 @@
+name: Bug report
+description: Something in t3quota isn't working
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: t3quota version and OS
+      placeholder: v1.0.0 on macOS 15 / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of --check
+      description: See docs/how-it-works.md. Remove anything private before pasting.
+      render: text

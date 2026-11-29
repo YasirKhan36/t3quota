@@ -21,6 +21,8 @@ jobs:
         run: bash macos/build.sh "$PWD/.build/t3quota.app"
       - name: Check provider discovery
         run: python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
+      - name: Check packaging manifests
+        run: python3 tests/test_packaging.py
 
   windows:
     runs-on: windows-latest
@@ -32,6 +34,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "9.0.x"
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($f in @("windows/build.ps1", "windows/install.ps1", "scripts/install-windows.ps1")) {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f).Path, [ref]$null, [ref]$errors)
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "$f`: $_" }
+              exit 1
+            }
+          }
       - name: Run unit tests
         run: dotnet test windows/t3quota.sln --configuration Release
       - name: Build Windows x64

@@ -17,6 +17,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          tag_version="${TAG_NAME#v}"
+          tag_version="${tag_version%%-*}"
+          mac_version="$(sed -n 's/.*CFBundleShortVersionString.*<string>\([^<]*\)<\/string>.*/\1/p' macos/build.sh | head -n 1)"
+          win_version="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' windows/src/T3Quota.App/T3Quota.App.csproj | head -n 1)"
+          if [ "$tag_version" != "$mac_version" ] || [ "$tag_version" != "$win_version" ]; then
+            echo "::error::Tag $TAG_NAME does not match macos/build.sh ($mac_version) and T3Quota.App.csproj ($win_version)"
+            exit 1
+          fi
       - name: Verify host build and smoke tests
         run: |
           bash macos/build.sh "$PWD/.build/t3quota.app"
@@ -70,8 +83,15 @@ jobs:
     needs: [build-macos, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -79,14 +99,83 @@ jobs:
       - name: Generate checksums
         run: |
           (cd dist && sha256sum *.dmg *.zip > SHA256SUMS.txt)
+      - name: Update Homebrew, Scoop, and Winget manifests
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          python3 scripts/update-package-manifests.py \
+            --version "$TAG_NAME" \
+            --checksums dist/SHA256SUMS.txt \
+            --winget-dir dist/winget
+      - name: Classify release
+        id: release_kind
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$TAG_NAME" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.ref_name }}
+          PRERELEASE: ${{ steps.release_kind.outputs.prerelease }}
         run: |
-          gh release create "$TAG_NAME" \
-            dist/*.dmg \
-            dist/*.zip \
-            dist/SHA256SUMS.txt \
-            --title "t3quota $TAG_NAME" \
-            --generate-notes
+          assets=(dist/*.dmg dist/*.zip dist/SHA256SUMS.txt)
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "${assets[@]}" --clobber
+          else
+            flags=(--title "t3quota $TAG_NAME" --generate-notes)
+            if [ "$PRERELEASE" = "true" ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG_NAME" "${assets[@]}" "${flags[@]}"
+          fi
+      - name: Upload Winget manifests artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: dist/winget/*.yaml
+          overwrite: true
+      - name: Open PR with updated Casks and Scoop manifests
+        if: steps.release_kind.outputs.prerelease == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if git diff --quiet Casks/t3quota.rb bucket/t3quota.json; then
+            exit 0
+          fi
+          branch="release/manifests-$TAG_NAME"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add Casks/t3quota.rb bucket/t3quota.json
+          git commit -m "Update package manifests for $TAG_NAME"
+          git push --force origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head "$branch" \
+              --title "Update package manifests for $TAG_NAME" \
+              --body "Updates the Homebrew Cask and Scoop manifest with the $TAG_NAME checksums."
+          fi
+      - name: Check Winget token availability
+        id: winget_check
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          PRERELEASE: ${{ steps.release_kind.outputs.prerelease }}
+        run: |
+          if [ -n "$WINGET_TOKEN" ] && [ "$PRERELEASE" = "false" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "WINGET_TOKEN not configured or prerelease; skipping Winget PR submission."
+          fi
+      - name: Submit Winget update (optional)
+        if: steps.winget_check.outputs.enabled == 'true'
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: YasirKhan36.t3quota
+          token: ${{ secrets.WINGET_TOKEN }}
+          installers-regex: 'windows-(x64|arm64)\.zip$'
