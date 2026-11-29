@@ -17,8 +17,8 @@ $repoRoot = (Resolve-Path (Join-Path $scriptDir "..")).Path
 $buildScript = Join-Path $scriptDir "build.ps1"
 
 if ([string]::IsNullOrWhiteSpace($Runtime)) {
-    $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-    $Runtime = if ($arch -eq [System.Runtime.InteropServices.Architecture]::Arm64) { "win-arm64" } else { "win-x64" }
+    $procArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    $Runtime = if ($procArch -ieq "ARM64") { "win-arm64" } else { "win-x64" }
 }
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {

@@ -237,12 +237,12 @@
                                                                     Orientation="Horizontal"
                                                                     VerticalAlignment="Center"
                                                                     Margin="8,0,0,0">
-                                                            <Grid Width="11"
-                                                                  Height="11"
-                                                                  Margin="0,0,4,0"
-                                                                  VerticalAlignment="Center"
-                                                                  Visibility="{Binding IsLow, Converter={StaticResource BoolToVis}}">
-                                                                <Ellipse>
+                                                            <Canvas Width="12"
+                                                                    Height="12"
+                                                                    Margin="0,0.5,5,0"
+                                                                    VerticalAlignment="Center"
+                                                                    Visibility="{Binding IsLow, Converter={StaticResource BoolToVis}}">
+                                                                <Ellipse Width="12" Height="12">
                                                                     <Ellipse.Style>
                                                                         <Style TargetType="Ellipse">
                                                                             <Setter Property="Fill" Value="{DynamicResource SecondaryTextBrush}" />
@@ -254,19 +254,20 @@
                                                                         </Style>
                                                                     </Ellipse.Style>
                                                                 </Ellipse>
-                                                                <TextBlock Text="!"
-                                                                           FontSize="8.5"
-                                                                           FontWeight="Bold"
-                                                                           Foreground="White"
-                                                                           HorizontalAlignment="Center"
-                                                                           VerticalAlignment="Center" />
-                                                            </Grid>
+                                                                <Line X1="6" Y1="3.1" X2="6" Y2="6.9"
+                                                                      Stroke="{DynamicResource AppSurfaceBrush}"
+                                                                      StrokeThickness="1.45"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round" />
+                                                                <Ellipse Width="1.6" Height="1.6"
+                                                                         Canvas.Left="5.2" Canvas.Top="8.2"
+                                                                         Fill="{DynamicResource AppSurfaceBrush}" />
+                                                            </Canvas>
                                                             <TextBlock Text="{Binding PercentText}"
                                                                        FontSize="11.5"
                                                                        FontWeight="SemiBold"
                                                                        Foreground="{DynamicResource PrimaryTextBrush}"
-                                                                       MinWidth="36"
-                                                                       TextAlignment="Right" />
+                                                                       VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </Grid>
 

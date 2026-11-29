@@ -2,7 +2,11 @@
 
 I got tired of switching back to [T3 Code](https://github.com/pingdotgg/t3code) just to see how much quota I had left or when a window resets. t3quota is the small menu-bar and system-tray tool I built for macOS and Windows. One click from whatever you're in, and it's done.
 
-<img src="docs/t3quota.png" alt="t3quota popover showing sample five-hour and weekly limits for Codex, Claude, and Gemini" width="342">
+<p>
+  <img src="docs/t3quota.png" alt="t3quota macOS popover showing sample five-hour and weekly limits for Codex, Claude, and Gemini" width="320">
+  &nbsp;
+  <img src="docs/t3quota-windows.png" alt="t3quota Windows flyout showing sample five-hour and weekly limits for Codex, Claude, and Gemini" width="310">
+</p>
 
 It reads **Codex**, **Claude**, **Gemini**, **Cursor**, **Grok**, **OpenCode**, and **Muse Code** straight from the local state T3 already keeps in `~/.t3` (`%USERPROFILE%\.t3` on Windows). No extra sign-in, no API keys, no background service.
 
@@ -73,7 +77,7 @@ python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
 ```powershell
 # Windows
 dotnet test windows\t3quota.sln --configuration Release
-pwsh -File windows\build.ps1 -Runtime win-x64 -OutputDir "$PWD\.build\windows\win-x64"
+powershell -ExecutionPolicy Bypass -File windows\build.ps1 -Runtime win-x64 -OutputDir "$PWD\.build\windows\win-x64"
 python windows\tests\smoke.py ".build\windows\win-x64\t3quota.exe"
 ```
 
