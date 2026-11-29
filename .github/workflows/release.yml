@@ -14,7 +14,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check tag matches app version
@@ -42,7 +42,7 @@ jobs:
           bash macos/build.sh --universal "$PWD/dist/t3quota.app"
           bash macos/install.sh --dmg "$PWD/dist/t3quota-${TAG_NAME}-macos-universal.dmg"
           ditto -c -k --sequesterRsrc --keepParent "$PWD/dist/t3quota.app" "$PWD/dist/t3quota-${TAG_NAME}-macos-universal.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
@@ -53,10 +53,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "9.0.x"
       - name: Run unit tests
@@ -74,7 +74,7 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           pwsh -File windows/build.ps1 -Runtime win-arm64 -OutputDir "$PWD/.build/windows/win-arm64" -ZipPath "$PWD/dist/t3quota-$($env:TAG_NAME)-windows-arm64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: dist/*.zip
@@ -88,11 +88,11 @@ jobs:
       pull-requests: write
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
           token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -134,7 +134,7 @@ jobs:
             gh release create "$TAG_NAME" "${assets[@]}" "${flags[@]}"
           fi
       - name: Upload Winget manifests artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: winget-manifests
           path: dist/winget/*.yaml
