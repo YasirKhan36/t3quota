@@ -65,6 +65,10 @@ Click the gauge in the menu bar or system tray to check your limits. The needle 
 - [How it works and checks](docs/how-it-works.md): provider data sources, Gemini notes, and `--check` diagnostics
 - [Building, testing, and releases](docs/development.md): building from source, install options, tests, and release packaging
 
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE)

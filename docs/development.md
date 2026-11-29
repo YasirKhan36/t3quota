@@ -59,7 +59,7 @@ Bump the version in `macos/build.sh` (`CFBundleShortVersionString`) and `windows
 1. Checks the tag matches both versions, runs the macOS smoke tests and Windows unit and smoke tests, and packages macOS universal, Windows x64, and Windows arm64.
 2. Writes `SHA256SUMS.txt` and runs `scripts/update-package-manifests.py` to update `Casks/t3quota.rb` (Homebrew) and `bucket/t3quota.json` (Scoop) and generate Winget manifests (the `winget-manifests` workflow artifact).
 3. Publishes the GitHub Release with the `.dmg`, `.zip` files, and `SHA256SUMS.txt`. Rerunning the workflow replaces the assets on an existing release.
-4. Commits the updated Cask and Scoop manifests to `main`.
+4. Opens a `release/manifests-<tag>` pull request with the updated Cask and Scoop manifests. Merge it to ship the release to Homebrew and Scoop users.
 
 Tags with a `-` suffix (for example `v1.1.0-rc.1`) publish a prerelease and leave the package manifests and Winget alone.
 
