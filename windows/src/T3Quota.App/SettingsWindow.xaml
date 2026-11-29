@@ -1,0 +1,247 @@
+<Window x:Class="T3Quota.App.SettingsWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="t3quota Settings"
+        Width="508"
+        Height="560"
+        MinWidth="484"
+        MinHeight="440"
+        MaxWidth="660"
+        MaxHeight="800"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppSurfaceBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="ClearType"
+        KeyDown="OnWindowKeyDown">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="18,14,18,16">
+                <!-- General -->
+                <TextBlock Text="General"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,16">
+                    <Grid Margin="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Launch at login"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                            <TextBlock x:Name="LaunchAtLoginSubtitle"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="LaunchAtLoginCheckBox"
+                                  Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitchStyle}"
+                                  AutomationProperties.Name="Launch at login" />
+                    </Grid>
+                </Border>
+
+                <!-- Appearance -->
+                <TextBlock Text="Appearance"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,16">
+                    <StackPanel>
+                        <Grid Margin="14,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Theme"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border Grid.Column="1"
+                                    CornerRadius="8"
+                                    Padding="3"
+                                    Background="{DynamicResource SegmentedBgBrush}">
+                                <UniformGrid Rows="1" Columns="3" Width="210">
+                                    <RadioButton x:Name="ThemeSystemRadio"
+                                                 Content="System"
+                                                 GroupName="ThemePreference"
+                                                 Style="{StaticResource SegmentedOptionStyle}"
+                                                 Checked="OnThemeOptionChecked" />
+                                    <RadioButton x:Name="ThemeLightRadio"
+                                                 Content="Light"
+                                                 GroupName="ThemePreference"
+                                                 Style="{StaticResource SegmentedOptionStyle}"
+                                                 Checked="OnThemeOptionChecked" />
+                                    <RadioButton x:Name="ThemeDarkRadio"
+                                                 Content="Dark"
+                                                 GroupName="ThemePreference"
+                                                 Style="{StaticResource SegmentedOptionStyle}"
+                                                 Checked="OnThemeOptionChecked" />
+                                </UniformGrid>
+                            </Border>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="14,0,0,0" />
+
+                        <Grid Margin="14,11">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Monochrome accents"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock Text="Use neutral dots and warning indicators"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="MonochromeCheckBox"
+                                      Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      AutomationProperties.Name="Monochrome accents"
+                                      Checked="OnMonochromeChanged"
+                                      Unchecked="OnMonochromeChanged" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Providers -->
+                <TextBlock Text="Providers"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,16">
+                    <StackPanel x:Name="ProvidersPanel" />
+                </Border>
+
+                <!-- T3 Code -->
+                <TextBlock Text="T3 Code"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1">
+                    <Grid Margin="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Data folder"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                            <TextBlock x:Name="FolderPathText"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,2,0,0" />
+                            <TextBlock x:Name="MissingCachesWarning"
+                                       Text="No T3 caches found in this folder."
+                                       FontSize="11"
+                                       Foreground="{DynamicResource LowWarningBrush}"
+                                       Visibility="Collapsed"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="UseDefaultFolderButton"
+                                    Content="Use Default"
+                                    Style="{StaticResource SubtleButtonStyle}"
+                                    Click="OnUseDefaultFolderClick"
+                                    Margin="0,0,8,0" />
+                            <Button Content="Choose..."
+                                    Style="{StaticResource SubtleButtonStyle}"
+                                    Click="OnChooseFolderClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" />
+
+        <!-- Footer -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource FooterBarBrush}"
+                Padding="18,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel x:Name="ValidationBanner"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <Border Width="13"
+                            Height="13"
+                            CornerRadius="6.5"
+                            BorderBrush="{DynamicResource SecondaryTextBrush}"
+                            BorderThickness="1.1"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="!"
+                                   FontSize="8.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="Show at least one provider."
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Content="Cancel"
+                            IsCancel="True"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            Click="OnCancelClick"
+                            Margin="0,0,8,0" />
+                    <Button x:Name="SaveButton"
+                            Content="Save"
+                            IsDefault="True"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="OnSaveClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

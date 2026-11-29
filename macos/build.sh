@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")"
+caller_pwd="$PWD"
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 
 universal=false
 if [[ "${1:-}" == "--universal" ]]; then
@@ -9,6 +10,10 @@ if [[ "${1:-}" == "--universal" ]]; then
 fi
 
 bundle="${1:-$HOME/Applications/t3quota.app}"
+if [[ "$bundle" != /* ]]; then
+    bundle="$caller_pwd/$bundle"
+fi
+cd "$script_dir"
 bundle_id="local.t3quota"
 if [[ "$bundle" != *.app ]]; then
     printf 'Choose an installation path ending in .app.\n' >&2

@@ -1,4 +1,4 @@
-name: macOS checks
+name: Checks
 
 on: [push, pull_request]
 
@@ -6,7 +6,7 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  macos:
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -18,6 +18,27 @@ jobs:
         with:
           persist-credentials: false
       - name: Build
-        run: bash build.sh "$PWD/.build/t3quota.app"
+        run: bash macos/build.sh "$PWD/.build/t3quota.app"
       - name: Check provider discovery
         run: python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+      - name: Run unit tests
+        run: dotnet test windows/t3quota.sln --configuration Release
+      - name: Build Windows x64
+        shell: pwsh
+        run: pwsh -File windows/build.ps1 -Runtime win-x64 -OutputDir "$PWD/.build/windows/win-x64"
+      - name: Check Windows provider discovery
+        run: python windows/tests/smoke.py ".build/windows/win-x64/t3quota.exe"
+      - name: Build Windows arm64
+        shell: pwsh
+        run: pwsh -File windows/build.ps1 -Runtime win-arm64 -OutputDir "$PWD/.build/windows/win-arm64"
