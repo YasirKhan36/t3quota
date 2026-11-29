@@ -1,12 +1,12 @@
 # How it works
 
-- **Codex, Claude, Cursor, Grok, OpenCode, and Muse Code** are read from `~/.t3/caches/*.json` (`%USERPROFILE%\.t3\caches\*.json` on Windows) when you open the popover or flyout, every 30 seconds while it stays open, and on manual refresh. Extra providers show up once enabled in T3.
-- **Gemini** runs T3's managed Antigravity runtime (`/usage`) on launch and manual refresh. It expects one personal Google sign-in in T3; multiple signed-in Google instances show as unavailable.
-- Only point the custom folder setting at a T3 directory you trust, because the Gemini check runs the Antigravity binary installed there.
+- **Codex, Claude, Cursor, Grok, OpenCode, and Muse Code** come from the JSON caches T3 writes to `~/.t3/caches/` (`%USERPROFILE%\.t3\caches\` on Windows). t3quota rereads them when you open the popover or flyout, every 30 seconds while it stays open, and when you hit refresh. A provider you enable in T3 later shows up on its own.
+- **Gemini** works differently. t3quota runs T3's managed Antigravity runtime (`/usage`) at launch and when you refresh. It expects one personal Google sign-in in T3. If you're signed into more than one Google instance, Gemini shows as unavailable.
+- Because of that, only point the custom folder setting at a T3 folder you trust. The Gemini check runs whatever Antigravity binary is installed there.
 
-## Diagnostics
+## When something looks off
 
-Run `--check` to see what t3quota reads from your setup. It exits nonzero if a visible provider is unavailable. Set `T3CODE_HOME` to override the default T3 folder.
+`--check` prints what t3quota can read from your setup and exits nonzero if a provider you've left visible is unavailable. Set `T3CODE_HOME` to point it at a different T3 folder.
 
 ```sh
 # macOS (Homebrew installs to /Applications instead)
