@@ -45,7 +45,7 @@ internal partial class SettingsWindow : Window
 
         TrySetWindowIcon();
 
-        var initialHeight = Math.Min(724, 424 + _installation.Providers.Count * 42);
+        var initialHeight = Math.Min(780, 536 + _installation.Providers.Count * 46);
         Height = initialHeight;
 
         SourceInitialized += (_, _) => _themeManager.ApplyToWindow(this);

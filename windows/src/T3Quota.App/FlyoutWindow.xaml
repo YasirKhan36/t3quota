@@ -174,22 +174,22 @@
             </StackPanel>
 
             <!-- Provider cards -->
-            <ScrollViewer MaxHeight="500"
+            <ScrollViewer MaxHeight="524"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           Visibility="{Binding HasVisibleProviders, Converter={StaticResource BoolToVis}}">
-                <ItemsControl ItemsSource="{Binding Cards}" Margin="14,14,14,6">
+                <ItemsControl ItemsSource="{Binding Cards}" Margin="14,12,14,4">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border CornerRadius="10"
-                                    Padding="12"
+                                    Padding="12,11,12,4"
                                     Margin="0,0,0,8"
                                     Background="{DynamicResource CardFillBrush}"
                                     BorderBrush="{DynamicResource CardStrokeBrush}"
                                     BorderThickness="1">
                                 <StackPanel>
                                     <!-- Card header -->
-                                    <Grid Margin="0,0,0,10">
+                                    <Grid Margin="0,0,0,9">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -306,6 +306,7 @@
 
                                     <!-- Error message -->
                                     <StackPanel Orientation="Horizontal"
+                                                Margin="0,0,0,7"
                                                 Visibility="{Binding HasError, Converter={StaticResource BoolToVis}}">
                                         <Border Width="13"
                                                 Height="13"
@@ -330,6 +331,7 @@
 
                                     <!-- Loading state -->
                                     <StackPanel Orientation="Horizontal"
+                                                Margin="0,0,0,7"
                                                 VerticalAlignment="Center"
                                                 Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="Checking quota..."
