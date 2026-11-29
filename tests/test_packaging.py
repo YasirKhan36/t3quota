@@ -1,6 +1,9 @@
 """Verify Homebrew, Scoop, Winget manifest generation and release installer scripts."""
 
 import json
+import os
+import plistlib
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +19,7 @@ def main() -> None:
     assert "64bit" in scoop_data["architecture"] and "arm64" in scoop_data["architecture"]
 
     cask_path = REPO_ROOT / "Casks" / "t3quota.rb"
+    assert 'uninstall quit: "local.t3quota"' in cask_path.read_text(encoding="utf-8")
     if subprocess.run(["which", "ruby"], capture_output=True).returncode == 0:
         res = subprocess.run(["ruby", "-c", str(cask_path)], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
@@ -26,6 +30,31 @@ def main() -> None:
     assert res.returncode == 0, res.stderr
     res = subprocess.run(["bash", str(install_macos), "--help"], capture_output=True, text=True)
     assert res.returncode == 0 and "--applications" in res.stdout, res.stdout + res.stderr
+    assert "--uninstall" in res.stdout, res.stdout
+
+    # Uninstall reports a missing app and refuses to remove a different one, all before quitting anything.
+    with TemporaryDirectory(prefix="t3quota-uninstall-test-") as home:
+        env = {**os.environ, "HOME": home}
+        res = subprocess.run(["bash", str(install_macos), "--uninstall"], capture_output=True, text=True, env=env)
+        assert res.returncode == 0 and "No installation found" in res.stdout, res.stdout + res.stderr
+        other = Path(home) / "Applications" / "t3quota.app" / "Contents"
+        other.mkdir(parents=True)
+        (other / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.example.other"}))
+        res = subprocess.run(["bash", str(install_macos), "--uninstall"], capture_output=True, text=True, env=env)
+        assert res.returncode != 0 and "Refusing to remove" in res.stderr, res.stdout + res.stderr
+        assert other.exists()
+
+    # Windows installer keeps the caller's session clean and supports uninstall.
+    install_windows = (REPO_ROOT / "scripts" / "install-windows.ps1").read_text(encoding="utf-8")
+    for needle in ("[switch]$Uninstall", "& {", "$ProgressPreference = \"SilentlyContinue\"", "-bor [Net.SecurityProtocolType]::Tls12", "OSArchitecture"):
+        assert needle in install_windows, needle
+
+    # The macOS and Windows app versions agree, so a release tag can match both.
+    build_sh = (REPO_ROOT / "macos" / "build.sh").read_text(encoding="utf-8")
+    csproj = (REPO_ROOT / "windows" / "src" / "T3Quota.App" / "T3Quota.App.csproj").read_text(encoding="utf-8")
+    mac_version = re.search(r"CFBundleShortVersionString</key><string>([^<]+)<", build_sh).group(1)
+    win_version = re.search(r"<Version>([^<]+)</Version>", csproj).group(1)
+    assert mac_version == win_version, (mac_version, win_version)
 
     # 3. Manifest generator populates Homebrew, Scoop, and Winget files from SHA256SUMS.txt.
     mac_sha = "1" * 64
@@ -68,6 +97,7 @@ def main() -> None:
         cask_text = cask_out.read_text(encoding="utf-8")
         assert 'version "1.2.3"' in cask_text
         assert f'sha256 "{mac_sha}"' in cask_text
+        assert 'uninstall quit: "local.t3quota"' in cask_text
         if subprocess.run(["which", "ruby"], capture_output=True).returncode == 0:
             res = subprocess.run(["ruby", "-c", str(cask_out)], capture_output=True, text=True)
             assert res.returncode == 0, res.stderr

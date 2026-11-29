@@ -11,6 +11,8 @@ cask "t3quota" do
 
   app "t3quota.app"
 
+  uninstall quit: "local.t3quota"
+
   zap trash: [
     "~/Library/Preferences/local.t3quota.plist",
   ]

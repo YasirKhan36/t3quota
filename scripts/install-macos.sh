@@ -6,6 +6,7 @@ bundle_id="local.t3quota"
 target_dir="$HOME/Applications"
 version="${T3QUOTA_VERSION:-}"
 open_after=true
+mode="install"
 
 usage() {
     cat <<'USAGE'
@@ -15,8 +16,9 @@ Downloads and installs the prebuilt universal t3quota.app from GitHub Releases.
 
 Options:
   --version <tag>     Install a specific release tag (e.g. v1.0.0); defaults to latest
-  --applications      Install to /Applications instead of ~/Applications
+  --applications      Install or uninstall in /Applications instead of ~/Applications
   --no-open           Install without launching t3quota afterwards
+  --uninstall         Quit and remove the installed t3quota.app
   -h, --help          Show this help
 USAGE
 }
@@ -37,6 +39,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --no-open)
             open_after=false
+            shift
+            ;;
+        --uninstall)
+            mode="uninstall"
             shift
             ;;
         -h|--help)
@@ -78,6 +84,29 @@ quit_running() {
     fi
 }
 
+bundle_matches() {
+    local id
+    id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true)"
+    [[ "$id" == "$bundle_id" ]]
+}
+
+if [[ "$mode" == "uninstall" ]]; then
+    bundle="$target_dir/t3quota.app"
+    if [[ ! -e "$bundle" ]]; then
+        printf 'No installation found at %s\n' "$bundle"
+        exit 0
+    fi
+    if [[ -L "$bundle" ]] || ! bundle_matches "$bundle"; then
+        printf 'Refusing to remove a different app: %s\n' "$bundle" >&2
+        exit 1
+    fi
+    quit_running
+    rm -rf "$bundle"
+    printf 'Removed %s\n' "$bundle"
+    printf 'To also clear saved preferences, run: defaults delete %s\n' "$bundle_id"
+    exit 0
+fi
+
 tag="$(resolve_version)"
 asset="t3quota-${tag}-macos-universal.zip"
 base_url="https://github.com/$repo/releases/download/$tag"
@@ -90,12 +119,9 @@ if [[ -L "$bundle" ]]; then
     printf 'Refusing to replace a symbolic link: %s\n' "$bundle" >&2
     exit 1
 fi
-if [[ -e "$bundle" ]]; then
-    existing_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$bundle/Contents/Info.plist" 2>/dev/null || true)"
-    if [[ "$existing_id" != "$bundle_id" ]]; then
-        printf 'Refusing to replace a different app: %s\n' "$bundle" >&2
-        exit 1
-    fi
+if [[ -e "$bundle" ]] && ! bundle_matches "$bundle"; then
+    printf 'Refusing to replace a different app: %s\n' "$bundle" >&2
+    exit 1
 fi
 
 stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/t3quota-release.XXXXXX")"
@@ -131,9 +157,8 @@ if [[ ! -d "$staged" ]]; then
     exit 1
 fi
 
-staged_id="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$staged/Contents/Info.plist" 2>/dev/null || true)"
-if [[ "$staged_id" != "$bundle_id" ]]; then
-    printf 'Unexpected bundle identifier in archive: %s\n' "$staged_id" >&2
+if ! bundle_matches "$staged"; then
+    printf 'Unexpected bundle identifier in downloaded t3quota.app\n' >&2
     exit 1
 fi
 

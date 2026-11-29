@@ -35,6 +35,8 @@ def render_homebrew_cask(version: str, macos_zip_sha: str) -> str:
         "\n"
         '  app "t3quota.app"\n'
         "\n"
+        '  uninstall quit: "local.t3quota"\n'
+        "\n"
         "  zap trash: [\n"
         '    "~/Library/Preferences/local.t3quota.plist",\n'
         "  ]\n"
