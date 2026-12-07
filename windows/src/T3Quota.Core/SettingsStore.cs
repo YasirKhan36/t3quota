@@ -28,6 +28,12 @@ public sealed class SettingsStore
         [JsonPropertyName("monochromeAccent")]
         public bool MonochromeAccent { get; set; }
 
+        [JsonPropertyName("checkProvidersDirectly")]
+        public bool? CheckProvidersDirectly { get; set; }
+
+        [JsonPropertyName("compactLayout")]
+        public bool CompactLayout { get; set; }
+
         [JsonPropertyName("hasShownFlyout")]
         public bool HasShownFlyout { get; set; }
     }
@@ -55,7 +61,9 @@ public sealed class SettingsStore
         var settings = new WidgetSettings
         {
             T3Home = TextHelpers.NonEmpty(doc?.T3Home),
-            MonochromeAccent = doc?.MonochromeAccent ?? false
+            MonochromeAccent = doc?.MonochromeAccent ?? false,
+            CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true,
+            CompactLayout = doc?.CompactLayout ?? false
         };
 
         if (doc?.Instances is not null)
@@ -106,6 +114,8 @@ public sealed class SettingsStore
                 .ToList(),
             Appearance = settings.Appearance.ToStorageValue(),
             MonochromeAccent = settings.MonochromeAccent,
+            CheckProvidersDirectly = settings.CheckProvidersDirectly,
+            CompactLayout = settings.CompactLayout,
             HasShownFlyout = existing?.HasShownFlyout ?? false
         };
 

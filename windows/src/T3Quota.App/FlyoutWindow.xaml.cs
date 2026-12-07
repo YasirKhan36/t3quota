@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using T3Quota.Core;
 
 namespace T3Quota.App;
@@ -20,6 +21,7 @@ internal partial class FlyoutWindow : Window
     private NativeMethods.POINT? _lastAnchor;
     private DateTime _lastDeactivatedUtc = DateTime.MinValue;
     private bool _isOptionsMenuOpen;
+    private readonly DispatcherTimer _foregroundWatch;
 
     public FlyoutWindow(
         QuotaViewModel model,
@@ -41,9 +43,15 @@ internal partial class FlyoutWindow : Window
         Deactivated += OnFlyoutDeactivated;
         Closed += (_, _) =>
         {
+            _foregroundWatch.Stop();
             _model.StatusUpdated -= RedrawHeaderGauge;
             _themeManager.ThemeChanged -= RedrawHeaderGauge;
         };
+        // Deactivated doesn't always fire (e.g. when another app takes focus while the
+        // tray owns it), so also watch which window is in front while the flyout is up.
+        _foregroundWatch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _foregroundWatch.Tick += (_, _) => DismissIfAnotherAppIsInFront();
+        IsVisibleChanged += OnFlyoutVisibleChanged;
         OptionsMenu.Opened += (_, _) => _isOptionsMenuOpen = true;
         OptionsMenu.Closed += (_, _) => _isOptionsMenuOpen = false;
         _model.StatusUpdated += RedrawHeaderGauge;
@@ -53,12 +61,12 @@ internal partial class FlyoutWindow : Window
     }
 
     public bool WasDismissedRecently =>
-        (DateTime.UtcNow - _lastDeactivatedUtc).TotalMilliseconds < 250;
+        (DateTime.UtcNow - _lastDeactivatedUtc).TotalMilliseconds < 400;
 
     public void ShowAnchored(NativeMethods.POINT? anchor)
     {
         _lastAnchor = anchor;
-        _model.ReadT3Caches();
+        _model.Store.FlyoutWillOpen();
         RedrawHeaderGauge();
 
         if (!IsVisible)
@@ -81,6 +89,30 @@ internal partial class FlyoutWindow : Window
         {
             Hide();
         }
+    }
+
+    private void OnFlyoutVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible)
+        {
+            if (_dismissOnDeactivate) _foregroundWatch.Start();
+        }
+        else
+        {
+            _foregroundWatch.Stop();
+            _model.Store.FlyoutDidClose();
+        }
+    }
+
+    private void DismissIfAnotherAppIsInFront()
+    {
+        if (!IsVisible || _isOptionsMenuOpen) return;
+        var foreground = NativeMethods.GetForegroundWindow();
+        if (foreground == IntPtr.Zero) return;
+        NativeMethods.GetWindowThreadProcessId(foreground, out var processId);
+        if (processId == (uint)Environment.ProcessId) return;
+        _lastDeactivatedUtc = DateTime.UtcNow;
+        Hide();
     }
 
     private void OnFlyoutSizeChanged(object sender, SizeChangedEventArgs e)
@@ -107,6 +139,11 @@ internal partial class FlyoutWindow : Window
     {
         if (_model.IsRefreshing) return;
         _model.Refresh();
+    }
+
+    private void OnLayoutClick(object sender, RoutedEventArgs e)
+    {
+        _model.ToggleCompactLayout();
     }
 
     private void OnOptionsClick(object sender, RoutedEventArgs e)

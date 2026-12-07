@@ -45,7 +45,7 @@ internal partial class SettingsWindow : Window
 
         TrySetWindowIcon();
 
-        var initialHeight = Math.Min(780, 536 + _installation.Providers.Count * 46);
+        var initialHeight = Math.Min(800, 626 + _installation.Providers.Count * 46);
         Height = initialHeight;
 
         SourceInitialized += (_, _) => _themeManager.ApplyToWindow(this);
@@ -78,6 +78,7 @@ internal partial class SettingsWindow : Window
         ThemeLightRadio.IsChecked = _draft.Appearance == AppearancePreference.Light;
         ThemeDarkRadio.IsChecked = _draft.Appearance == AppearancePreference.Dark;
         MonochromeCheckBox.IsChecked = _draft.MonochromeAccent;
+        CheckProvidersDirectlyCheckBox.IsChecked = _draft.CheckProvidersDirectly;
 
         RebuildProviderRows();
         UpdateFolderSection();
@@ -267,6 +268,12 @@ internal partial class SettingsWindow : Window
         _draft.MonochromeAccent = MonochromeCheckBox.IsChecked == true;
         RebuildProviderRows();
         _onPreviewChange(_draft.Appearance, _draft.MonochromeAccent);
+    }
+
+    private void OnCheckProvidersDirectlyChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _draft.CheckProvidersDirectly = CheckProvidersDirectlyCheckBox.IsChecked == true;
     }
 
     private void OnThemeChanged()

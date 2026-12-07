@@ -147,6 +147,41 @@
                     <StackPanel x:Name="ProvidersPanel" />
                 </Border>
 
+                <!-- Sources -->
+                <TextBlock Text="Sources"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,16">
+                    <Grid Margin="14,11">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                            <TextBlock Text="Check providers directly"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                            <TextBlock Text="Ask Claude, Codex and Gemini for fresh numbers using their own sign-ins. When off, t3quota only reads T3 Code's saved numbers."
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       Margin="0,2,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="CheckProvidersDirectlyCheckBox"
+                                  Grid.Column="1"
+                                  Style="{StaticResource ToggleSwitchStyle}"
+                                  AutomationProperties.Name="Check providers directly"
+                                  Checked="OnCheckProvidersDirectlyChanged"
+                                  Unchecked="OnCheckProvidersDirectlyChanged" />
+                    </Grid>
+                </Border>
+
                 <!-- T3 Code -->
                 <TextBlock Text="T3 Code"
                            FontSize="11.5"

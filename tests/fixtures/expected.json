@@ -1,0 +1,73 @@
+{
+  "_about": "Shared by the macOS and Windows test suites. Evaluate tests/fixtures/t3-home with default settings at `now`.",
+  "now": "2026-12-07T02:20:00.000Z",
+  "staleAfterMinutes": 15,
+  "providers": [
+    "Codex",
+    "Claude",
+    "Gemini",
+    "Cursor"
+  ],
+  "unreadable": [
+    "grok"
+  ],
+  "cachedQuota": {
+    "Codex": {
+      "stale": true,
+      "limits": [
+        {
+          "id": "primary",
+          "label": "5-hour limit",
+          "remaining": 77,
+          "remainingNow": 77,
+          "hasReset": false
+        },
+        {
+          "id": "secondary",
+          "label": "Weekly",
+          "remaining": 65,
+          "remainingNow": 65,
+          "hasReset": false
+        }
+      ]
+    },
+    "Claude": {
+      "stale": false,
+      "limits": [
+        {
+          "id": "five_hour",
+          "label": "5-hour limit",
+          "remaining": 19,
+          "remainingNow": 100,
+          "hasReset": true
+        },
+        {
+          "id": "seven_day",
+          "label": "Weekly",
+          "remaining": 92,
+          "remainingNow": 92,
+          "hasReset": false
+        }
+      ]
+    },
+    "Cursor": {
+      "error": "Cursor does not report usage for this plan."
+    }
+  },
+  "pinned": {
+    "Codex=codex-work": {
+      "limits": [
+        {
+          "id": "primary",
+          "label": "5-hour limit",
+          "remaining": 10,
+          "remainingNow": 10,
+          "hasReset": false
+        }
+      ]
+    },
+    "Codex=codex": {
+      "error": "Selected Codex instance has no quota data."
+    }
+  }
+}

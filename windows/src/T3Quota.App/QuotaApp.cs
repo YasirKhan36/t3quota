@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using T3Quota.Core;
@@ -14,13 +15,14 @@ internal sealed class QuotaApp : Application
     private readonly string? _screenshotOutputDir;
     private readonly SettingsStore _settingsStore;
     private readonly ThemeManager _themeManager;
+    private readonly QuotaStore _store;
     private readonly QuotaViewModel _model;
 
     private Forms.NotifyIcon? _trayIcon;
     private Drawing.Icon? _currentTrayIcon;
     private FlyoutWindow? _flyout;
     private SettingsWindow? _settingsWindow;
-    private DispatcherTimer? _cacheTimer;
+    private DispatcherTimer? _tickTimer;
     private AppearancePreference? _previewAppearance;
 
     private EventWaitHandle? _activateEvent;
@@ -36,7 +38,8 @@ internal sealed class QuotaApp : Application
 
         _settingsStore = new SettingsStore();
         _themeManager = new ThemeManager();
-        _model = new QuotaViewModel(_settingsStore, new AntigravityQuotaClient(), _themeManager);
+        _store = new QuotaStore(_settingsStore);
+        _model = new QuotaViewModel(_store, _themeManager);
     }
 
     private AppearancePreference ActiveAppearance =>
@@ -79,18 +82,11 @@ internal sealed class QuotaApp : Application
         InitializeTrayIcon();
         RegisterSingleInstanceHandlers();
 
-        _cacheTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(30)
-        };
-        _cacheTimer.Tick += (_, _) =>
-        {
-            if (_flyout is { IsVisible: true })
-                _model.ReadT3Caches();
-        };
-        _cacheTimer.Start();
-
-        _model.Refresh();
+        _store.Start();
+        _tickTimer = new DispatcherTimer { Interval = QuotaStore.Timing.Tick };
+        _tickTimer.Tick += (_, _) => _store.Tick();
+        _tickTimer.Start();
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
         if (_openSettingsOnStartup)
         {
@@ -109,7 +105,8 @@ internal sealed class QuotaApp : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _cacheTimer?.Stop();
+        _tickTimer?.Stop();
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _activateRegistration?.Unregister(null);
         _settingsRegistration?.Unregister(null);
         _activateEvent?.Dispose();
@@ -129,9 +126,16 @@ internal sealed class QuotaApp : Application
         _currentTrayIcon = null;
 
         _model.Dispose();
+        _store.Dispose();
         _themeManager.Dispose();
 
         base.OnExit(e);
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+            Dispatcher.BeginInvoke(_store.SystemDidResume);
     }
 
     private void InitializeTrayIcon()

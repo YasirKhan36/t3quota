@@ -48,19 +48,32 @@ public static class QuotaFormatting
         if (!limit.Resets.HasValue)
             return limit.Remaining == 100.0 ? "Full quota available" : "Reset time unavailable";
 
-        if (limit.Resets.Value <= now)
-            return "Refresh to check reset";
-
         var tz = timeZone ?? TimeZoneInfo.Local;
         var effectiveCulture = culture ?? CultureInfo.CurrentCulture;
         var localReset = TimeZoneInfo.ConvertTime(limit.Resets.Value, tz);
         var localNow = TimeZoneInfo.ConvertTime(now, tz);
 
         var time = localReset.ToString("t", effectiveCulture);
+        if (limit.Resets.Value <= now)
+            return $"Reset at {time} · waiting for new numbers";
         if (localReset.Date == localNow.Date)
             return $"Resets at {time}";
 
         return $"Resets {localReset.ToString("MMM d", effectiveCulture)} at {time}";
+    }
+
+    /// <summary>"Checked just now", "Checked 7 min ago", "Checked 3 hr ago", then the clock time.</summary>
+    public static string FormatAgeLabel(
+        DateTimeOffset checkedAt,
+        DateTimeOffset now,
+        TimeZoneInfo? timeZone = null,
+        CultureInfo? culture = null)
+    {
+        var seconds = Math.Max(0, (now - checkedAt).TotalSeconds);
+        if (seconds < 60) return "Checked just now";
+        if (seconds < 3600) return $"Checked {(int)(seconds / 60)} min ago";
+        if (seconds < 12 * 3600) return $"Checked {(int)(seconds / 3600)} hr ago";
+        return FormatCheckedLabel(checkedAt, now, timeZone, culture);
     }
 
     public static string FormatCheckedLabel(

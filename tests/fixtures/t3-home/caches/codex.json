@@ -1,0 +1,23 @@
+{
+  "instanceId": "codex",
+  "driver": "codex",
+  "enabled": true,
+  "status": "ready",
+  "auth": {
+    "status": "authenticated",
+    "type": "chatgpt",
+    "label": "Fixture account"
+  },
+  "usageLimits": {
+    "checkedAt": "2026-12-07T02:12:00.000Z",
+    "windows": [],
+    "unavailable": {
+      "reason": "unsupported",
+      "message": "ChatGPT tracks subscription usage across connected apps."
+    },
+    "externalUsage": {
+      "label": "ChatGPT usage",
+      "url": "https://example.invalid/usage"
+    }
+  }
+}

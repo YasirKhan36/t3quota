@@ -1,30 +1,90 @@
-import CryptoKit
-import Darwin
 import Foundation
 
-struct Limit: Identifiable {
+// MARK: - Quota values
+
+struct Limit: Identifiable, Equatable {
     let id: String
     let label: String
+    /// Percent remaining (0–100) as of the snapshot's check time.
     let remaining: Double
     let resets: Date?
 
-    var resetLabel: String {
-        guard let resets else { return remaining == 100 ? "Full quota available" : "Reset time unavailable" }
-        if resets <= .now { return "Refresh to check reset" }
+    /// True once the reset time has passed, so `remaining` no longer describes the current window.
+    func hasReset(at now: Date) -> Bool {
+        guard let resets else { return false }
+        return resets <= now
+    }
+
+    /// What is left now. A window whose reset time has passed is full again, even if T3 has not reported it yet.
+    func remaining(at now: Date) -> Double {
+        hasReset(at: now) ? 100 : remaining
+    }
+
+    /// A two-to-four character label for the compact view: "5h", "Wk", "Opus".
+    var shortLabel: String {
+        switch label {
+        case "5-hour limit": return "5h"
+        case "Weekly", "Weekly limit": return "Wk"
+        case "Monthly": return "Mo"
+        case "Session": return "Sess"
+        default:
+            if let open = label.firstIndex(of: "("), let close = label.lastIndex(of: ")"), open < close {
+                return String(label[label.index(after: open)..<close])
+            }
+            if label.hasSuffix("-hour limit") { return label.replacingOccurrences(of: "-hour limit", with: "h") }
+            if label.hasSuffix("-day limit") { return label.replacingOccurrences(of: "-day limit", with: "d") }
+            return String(label.prefix(4))
+        }
+    }
+
+    func resetLabel(at now: Date, calendar: Calendar = .current) -> String {
+        guard let resets else { return remaining >= 100 ? "Full quota available" : "Reset time unavailable" }
         let time = resets.formatted(date: .omitted, time: .shortened)
-        if Calendar.current.isDateInToday(resets) { return "Resets at \(time)" }
+        if resets <= now { return "Reset at \(time) · waiting for new numbers" }
+        if calendar.isDate(resets, inSameDayAs: now) { return "Resets at \(time)" }
         return "Resets \(resets.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }
 }
 
-struct Snapshot {
+struct Snapshot: Equatable {
     let checked: Date
     let limits: [Limit]
+
+    func lowestRemaining(at now: Date) -> Double? {
+        limits.map { $0.remaining(at: now) }.min()
+    }
 }
 
-struct LimitsUnavailable: LocalizedError {
+/// How old a snapshot is allowed to get before the UI says so.
+enum Staleness {
+    static let threshold: TimeInterval = 15 * 60
+
+    static func isStale(_ snapshot: Snapshot, at now: Date) -> Bool {
+        now.timeIntervalSince(snapshot.checked) > threshold
+    }
+
+    static func ageLabel(since checked: Date, at now: Date, calendar: Calendar = .current) -> String {
+        let seconds = max(0, now.timeIntervalSince(checked))
+        switch seconds {
+        case ..<60: return "Checked just now"
+        case ..<3600: return "Checked \(Int(seconds / 60)) min ago"
+        case ..<(12 * 3600):
+            let hours = Int(seconds / 3600)
+            return "Checked \(hours) hr ago"
+        default:
+            let style: Date.FormatStyle.DateStyle = calendar.isDate(checked, inSameDayAs: now) ? .omitted : .abbreviated
+            return "Checked \(checked.formatted(date: style, time: .shortened))"
+        }
+    }
+}
+
+struct LimitsUnavailable: LocalizedError, Equatable {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
+}
+
+func message(for error: Error, fallback: String) -> String {
+    (error as? LimitsUnavailable)?.errorDescription ?? fallback
 }
 
 func parseDate(_ value: String?) -> Date? {
@@ -36,23 +96,98 @@ func parseDate(_ value: String?) -> Date? {
     return format.date(from: value)
 }
 
-struct T3Cache: Decodable {
-    struct Auth: Decodable {
-        let status: String
+func nonEmpty(_ value: String?) -> String? {
+    guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+          !trimmed.isEmpty else { return nil }
+    return trimmed
+}
+
+// MARK: - Providers
+
+enum Provider: String, CaseIterable, Identifiable {
+    case codex = "Codex", claude = "Claude", gemini = "Gemini"
+    case cursor = "Cursor", grok = "Grok", openCode = "OpenCode", muse = "Muse Code"
+
+    var id: String { rawValue }
+    var showByDefault: Bool {
+        self == .codex || self == .claude || self == .gemini
+    }
+    /// Gemini quota comes from running Antigravity; everything else comes from T3's cache files.
+    var readsT3Cache: Bool { self != .gemini }
+    var driver: String {
+        switch self {
+        case .codex: return "codex"
+        case .claude: return "claudeAgent"
+        case .gemini: return "antigravity"
+        case .cursor: return "cursor"
+        case .grok: return "grok"
+        case .openCode: return "opencode"
+        case .muse: return "muse"
+        }
+    }
+}
+
+// MARK: - T3 cache files
+
+/// Decodes an array element by element, dropping elements that fail instead of failing the whole array.
+struct LossyArray<Element: Decodable>: Decodable {
+    let elements: [Element]
+
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var elements: [Element] = []
+        while !container.isAtEnd {
+            if let element = try? container.decode(Element.self) {
+                elements.append(element)
+            } else {
+                _ = try? container.decode(Discard.self)
+            }
+        }
+        self.elements = elements
+    }
+
+    private struct Discard: Decodable {}
+}
+
+/// One file in `~/.t3/caches`. Every field T3 might rename or drop is optional so a schema change
+/// degrades one provider's display instead of silently discarding the whole file.
+struct T3Cache: Decodable, Equatable {
+    struct Auth: Decodable, Equatable {
+        let status: String?
         let type: String?
     }
 
-    struct Usage: Decodable {
-        struct Window: Decodable {
-            let id: String
-            let kind: String
-            let label: String
+    struct Usage: Decodable, Equatable {
+        struct Window: Decodable, Equatable {
+            let id: String?
+            let kind: String?
+            let label: String?
             let windowDurationMins: Int?
             let usedPercent: Double
             let resetsAt: String?
         }
-        let checkedAt: String
+        struct Unavailable: Decodable, Equatable {
+            let reason: String?
+            let message: String?
+        }
+        let checkedAt: String?
         let windows: [Window]
+        let unavailable: Unavailable?
+
+        enum CodingKeys: String, CodingKey { case checkedAt, windows, unavailable }
+
+        init(checkedAt: String?, windows: [Window], unavailable: Unavailable?) {
+            self.checkedAt = checkedAt
+            self.windows = windows
+            self.unavailable = unavailable
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            checkedAt = try? container.decodeIfPresent(String.self, forKey: .checkedAt)
+            windows = (try? container.decodeIfPresent(LossyArray<Window>.self, forKey: .windows))?.elements ?? []
+            unavailable = try? container.decodeIfPresent(Unavailable.self, forKey: .unavailable)
+        }
     }
 
     let instanceId: String
@@ -61,45 +196,102 @@ struct T3Cache: Decodable {
     let auth: Auth?
     let usageLimits: Usage?
 
+    enum CodingKeys: String, CodingKey { case instanceId, driver, enabled, auth, usageLimits }
+
+    init(instanceId: String, driver: String, enabled: Bool, auth: Auth?, usageLimits: Usage?) {
+        self.instanceId = instanceId
+        self.driver = driver
+        self.enabled = enabled
+        self.auth = auth
+        self.usageLimits = usageLimits
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        instanceId = try container.decode(String.self, forKey: .instanceId)
+        driver = try container.decode(String.self, forKey: .driver)
+        enabled = (try? container.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        auth = try? container.decodeIfPresent(Auth.self, forKey: .auth)
+        usageLimits = try? container.decodeIfPresent(Usage.self, forKey: .usageLimits)
+    }
+
+    var isSignedIn: Bool { enabled && auth?.status == "authenticated" }
+
     var snapshot: Snapshot? {
         guard let usageLimits, let checked = parseDate(usageLimits.checkedAt) else { return nil }
         let order = ["session", "weekly", "monthly", "other"]
-        let limits = usageLimits.windows.filter { $0.usedPercent.isFinite }
-            .sorted { (order.firstIndex(of: $0.kind) ?? order.count) < (order.firstIndex(of: $1.kind) ?? order.count) }
-            .map {
-                let label = $0.windowDurationMins == 300 && $0.label == "Session" ? "5-hour limit" : $0.label
-                return Limit(id: $0.id, label: label, remaining: min(100, max(0, 100 - $0.usedPercent)),
-                             resets: parseDate($0.resetsAt))
+        let rank = { (kind: String?) in order.firstIndex(of: kind ?? "other") ?? order.count }
+        let limits = usageLimits.windows
+            .filter { $0.usedPercent.isFinite }
+            .enumerated()
+            .sorted { (rank($0.element.kind), $0.offset) < (rank($1.element.kind), $1.offset) }
+            .map { offset, window in
+                Limit(id: window.id ?? window.kind ?? "window-\(offset)",
+                      label: Self.label(for: window),
+                      remaining: min(100, max(0, 100 - window.usedPercent)),
+                      resets: parseDate(window.resetsAt))
             }
         return limits.isEmpty ? nil : Snapshot(checked: checked, limits: limits)
+    }
+
+    /// The reason T3 gives when it cannot report quota for this instance, if any.
+    var unavailableMessage: String? {
+        nonEmpty(usageLimits?.unavailable?.message)
+    }
+
+    private static func label(for window: Usage.Window) -> String {
+        if window.windowDurationMins == 300 && (window.label == nil || window.label == "Session") {
+            return "5-hour limit"
+        }
+        if let label = nonEmpty(window.label) { return label }
+        switch window.kind {
+        case "session": return "Session"
+        case "weekly": return "Weekly"
+        case "monthly": return "Monthly"
+        default: return "Limit"
+        }
     }
 }
 
 struct T3Installation {
     let root: URL
     let caches: [T3Cache]
+    /// Instance IDs whose cache file exists but could not be read this time (for example mid-write).
+    let unreadable: Set<String>
     let settings: WidgetSettings
 
-    init(settings: WidgetSettings = .load()) {
+    var cacheDirectory: URL { root.appendingPathComponent("caches", isDirectory: true) }
+
+    init(settings: WidgetSettings = .load(), fileManager: FileManager = .default) {
         self.settings = settings
-        let override = settings.t3Home ?? nonEmpty(ProcessInfo.processInfo.environment["T3CODE_HOME"])
-        if let override, !override.isEmpty {
-            root = URL(fileURLWithPath: (override as NSString).expandingTildeInPath, isDirectory: true)
-        } else {
-            root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3", isDirectory: true)
-        }
+        root = Self.root(for: settings)
 
         let cacheDirectory = root.appendingPathComponent("caches", isDirectory: true)
-        let files = (try? FileManager.default.contentsOfDirectory(
+        let files = ((try? fileManager.contentsOfDirectory(
             at: cacheDirectory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-        )) ?? []
+        )) ?? []).filter { $0.pathExtension == "json" }
         let decoder = JSONDecoder()
-        caches = files.filter { $0.pathExtension == "json" }.compactMap { file in
+        var caches: [T3Cache] = []
+        var unreadable: Set<String> = []
+        for file in files {
+            let name = file.deletingPathExtension().lastPathComponent
             guard let data = try? Data(contentsOf: file),
-                  let cache = try? decoder.decode(T3Cache.self, from: data),
-                  cache.instanceId == file.deletingPathExtension().lastPathComponent else { return nil }
-            return cache
-        }.sorted { $0.instanceId < $1.instanceId }
+                  let cache = try? decoder.decode(T3Cache.self, from: data) else {
+                unreadable.insert(name)
+                continue
+            }
+            guard cache.instanceId == name else { continue }
+            caches.append(cache)
+        }
+        self.caches = caches.sorted { $0.instanceId < $1.instanceId }
+        self.unreadable = unreadable
+    }
+
+    static func root(for settings: WidgetSettings, environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let override = settings.t3Home ?? nonEmpty(environment["T3CODE_HOME"]) {
+            return URL(fileURLWithPath: (override as NSString).expandingTildeInPath, isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".t3", isDirectory: true)
     }
 
     var providers: [Provider] {
@@ -107,27 +299,35 @@ struct T3Installation {
         return Provider.allCases.filter { $0.showByDefault || enabledDrivers.contains($0.driver) }
     }
 
+    /// Signed-in instances that can report quota, used to populate the account picker.
     func availableInstances(for provider: Provider) -> [T3Cache] {
         caches.filter {
-            $0.enabled && $0.driver == provider.driver && $0.auth?.status == "authenticated" &&
+            $0.isSignedIn && $0.driver == provider.driver &&
                 (provider == .gemini ? $0.auth?.type == "oauth-personal" : $0.snapshot != nil)
         }
     }
 
-    private func instances(for provider: Provider) -> [T3Cache] {
-        let candidates = availableInstances(for: provider)
-        guard let selected = settings.instances[provider] else { return candidates }
-        return candidates.filter { $0.instanceId == selected }
-    }
-
+    /// The single instance whose numbers the widget shows for `provider`.
+    ///
+    /// A pinned instance is used as-is. Otherwise the choice is stable: T3's default instance (named
+    /// after the driver) when it has data, then the first by name. It never hops between accounts
+    /// depending on which one T3 checked most recently.
     func cachedQuota(for provider: Provider) throws -> Snapshot {
-        guard let snapshot = instances(for: provider).compactMap(\.snapshot).max(by: { $0.checked < $1.checked }) else {
-            if settings.instances[provider] != nil {
-                throw LimitsUnavailable("Selected \(provider.rawValue) instance has no quota data.")
-            }
-            throw LimitsUnavailable("T3 has no recent quota data.")
+        let signedIn = caches.filter { $0.isSignedIn && $0.driver == provider.driver }
+        if let selected = settings.instances[provider] {
+            if let snapshot = signedIn.first(where: { $0.instanceId == selected })?.snapshot { return snapshot }
+            throw LimitsUnavailable("Selected \(provider.rawValue) instance has no quota data.")
         }
-        return snapshot
+        let withData = signedIn.filter { $0.snapshot != nil }
+        let preferred = withData.first { $0.instanceId == provider.driver } ?? withData.first
+        if let snapshot = preferred?.snapshot { return snapshot }
+        if let reason = signedIn.lazy.compactMap(\.unavailableMessage).first {
+            throw LimitsUnavailable(reason)
+        }
+        if signedIn.isEmpty {
+            throw LimitsUnavailable("Sign in to \(provider.rawValue) in T3 to see quota.")
+        }
+        throw LimitsUnavailable("T3 has no recent quota data.")
     }
 
     func geminiInstance() throws -> String {
@@ -142,149 +342,7 @@ struct T3Installation {
     }
 }
 
-struct RuntimeRelease: Decodable { let releaseId: String }
-struct RuntimeInstall: Decodable {
-    struct Executable: Decodable { let name: String }
-    let executable: Executable
-    let version: String
-}
-struct AntigravityOutput: Decodable {
-    struct Command: Decodable {
-        struct Payload: Decodable {
-            struct Group: Decodable {
-                struct Bucket: Decodable {
-                    let id: String?
-                    let disabled: Bool?
-                    let window: String?
-                    let remaining_fraction: Double?
-                    let reset_time: String?
-                }
-                let name: String?
-                let buckets: [Bucket]
-            }
-            let groups: [Group]
-        }
-        let data: Payload
-    }
-    let num_turns: Int
-    let command: Command
-}
-
-func geminiQuota(installation: T3Installation) throws -> Snapshot {
-    let instance = try installation.geminiInstance()
-    #if arch(arm64)
-    let platform = "darwin-arm64"
-    #elseif arch(x86_64)
-    let platform = "darwin-x64"
-    #endif
-    let runtime = installation.root.appendingPathComponent("tools/antigravity-acp/\(platform)")
-    let decoder = JSONDecoder()
-    let active = try decoder.decode(RuntimeRelease.self, from: Data(contentsOf: runtime.appendingPathComponent("active.json")))
-    guard active.releaseId.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
-        throw LimitsUnavailable("T3’s Antigravity runtime could not be identified.")
-    }
-    let release = runtime.appendingPathComponent("versions/\(active.releaseId)")
-    let install = try decoder.decode(RuntimeInstall.self, from: Data(contentsOf: release.appendingPathComponent(".install-complete.json")))
-    guard install.version.compare("1.1.11", options: .numeric) != .orderedAscending,
-          ["antigravity", "agy"].contains(install.executable.name) else {
-        throw LimitsUnavailable("Update Antigravity in T3 to check quota.")
-    }
-    let profileID = SHA256.hash(data: Data(instance.utf8)).map { String(format: "%02x", $0) }.joined()
-    let profile = installation.root.appendingPathComponent("userdata/providers/antigravity/\(profileID)")
-    guard FileManager.default.fileExists(atPath: profile.path) else {
-        throw LimitsUnavailable("Sign in to Antigravity in T3 first.")
-    }
-
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-    defer { try? FileManager.default.removeItem(at: directory) }
-
-    var environment = ProcessInfo.processInfo.environment
-    for key in ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
-                "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] { environment.removeValue(forKey: key) }
-    environment["GEMINI_HOME"] = profile.path
-    environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
-
-    let process = Process()
-    let output = Pipe()
-    process.executableURL = release.appendingPathComponent(install.executable.name)
-    process.arguments = ["--print", "/usage", "--output-format", "json",
-                         "--print-timeout", "15s", "--log-file", "/dev/null"]
-    process.environment = environment
-    process.currentDirectoryURL = directory
-    process.standardInput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-    process.standardOutput = output
-    try process.run()
-    let timeout = DispatchWorkItem { [weak process] in
-        if let process, process.isRunning { process.terminate() }
-    }
-    let killTimeout = DispatchWorkItem { [weak process] in
-        if let process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
-    }
-    DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: timeout)
-    DispatchQueue.global().asyncAfter(deadline: .now() + 22, execute: killTimeout)
-    defer {
-        timeout.cancel()
-        killTimeout.cancel()
-    }
-    let bytes = output.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus == 0 else {
-        throw LimitsUnavailable("Gemini quota unavailable. Check your T3 sign-in and retry.")
-    }
-    let result = try decoder.decode(AntigravityOutput.self, from: bytes)
-    let sharedIDs = ["5h": "gemini-5h", "weekly": "gemini-weekly"]
-    let groups = result.command.data.groups
-    let shared = groups.first { group in
-        group.buckets.contains { sharedIDs.values.contains($0.id ?? "") }
-    } ?? groups.first { $0.name?.caseInsensitiveCompare("Gemini Models") == .orderedSame }
-    guard result.num_turns == 0, let shared else {
-        throw LimitsUnavailable("Antigravity did not return Gemini quota.")
-    }
-
-    let limits = ["5h", "weekly"].compactMap { window -> Limit? in
-        let eligible = shared.buckets.filter {
-            $0.window == window && $0.disabled != true && (0...1).contains($0.remaining_fraction ?? -1)
-        }
-        guard let bucket = eligible.first(where: { $0.id == sharedIDs[window] }) ?? eligible.first,
-              let remaining = bucket.remaining_fraction else {
-            return nil
-        }
-        let resets = parseDate(bucket.reset_time).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
-        return Limit(id: window, label: window == "5h" ? "5-hour limit" : "Weekly limit",
-                     remaining: remaining * 100, resets: resets)
-    }
-    guard !limits.isEmpty else { throw LimitsUnavailable("Antigravity reported no quota windows.") }
-    return Snapshot(checked: .now, limits: limits)
-}
-
-enum Provider: String, CaseIterable, Identifiable {
-    case codex = "Codex", claude = "Claude", gemini = "Gemini"
-    case cursor = "Cursor", grok = "Grok", openCode = "OpenCode", muse = "Muse Code"
-
-    var id: String { rawValue }
-    var showByDefault: Bool {
-        self == .codex || self == .claude || self == .gemini
-    }
-    var driver: String {
-        switch self {
-        case .codex: return "codex"
-        case .claude: return "claudeAgent"
-        case .gemini: return "antigravity"
-        case .cursor: return "cursor"
-        case .grok: return "grok"
-        case .openCode: return "opencode"
-        case .muse: return "muse"
-        }
-    }
-}
-
-func nonEmpty(_ value: String?) -> String? {
-    guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
-          !trimmed.isEmpty else { return nil }
-    return trimmed
-}
+// MARK: - Settings
 
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
@@ -308,6 +366,10 @@ struct WidgetSettings: Equatable {
     var hiddenProviders: Set<Provider> = []
     var appearance: AppearancePreference = .system
     var monochromeAccent = false
+    /// Ask providers for quota directly (Claude Code's sign-in, the Codex CLI) instead of only reading T3's cache.
+    var checkProvidersDirectly = true
+    /// Show one line per provider with no bars.
+    var compactLayout = false
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var settings = Self(t3Home: nonEmpty(defaults.string(forKey: "T3Home")))
@@ -324,6 +386,8 @@ struct WidgetSettings: Equatable {
             settings.appearance = appearance
         }
         settings.monochromeAccent = defaults.bool(forKey: "MonochromeAccent")
+        settings.checkProvidersDirectly = defaults.object(forKey: "CheckProvidersDirectly") == nil || defaults.bool(forKey: "CheckProvidersDirectly")
+        settings.compactLayout = defaults.bool(forKey: "CompactLayout")
         return settings
     }
 
@@ -335,12 +399,15 @@ struct WidgetSettings: Equatable {
         defaults.set(hiddenProviders.map(\.rawValue).sorted(), forKey: "HiddenProviders")
         defaults.set(appearance.rawValue, forKey: "Appearance")
         defaults.set(monochromeAccent, forKey: "MonochromeAccent")
+        defaults.set(checkProvidersDirectly, forKey: "CheckProvidersDirectly")
+        defaults.set(compactLayout, forKey: "CompactLayout")
     }
 
     func requiresQuotaRefresh(comparedTo previous: WidgetSettings) -> Bool {
         t3Home != previous.t3Home
             || instances != previous.instances
             || hiddenProviders != previous.hiddenProviders
+            || checkProvidersDirectly != previous.checkProvidersDirectly
     }
 
     func visibleProviders(in providers: [Provider]) -> [Provider] {

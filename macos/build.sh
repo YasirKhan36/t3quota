@@ -64,7 +64,7 @@ cat > "$staged/Contents/Info.plist" <<PLIST
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>1.0.1</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
 </dict>
@@ -72,7 +72,7 @@ cat > "$staged/Contents/Info.plist" <<PLIST
 PLIST
 
 sdk="$(xcrun --show-sdk-path)"
-sources=(QuotaCore.swift QuotaPresentation.swift QuotaWidget.swift)
+sources=(QuotaCore.swift GeminiProbe.swift LiveReaders.swift QuotaStore.swift StatusItemController.swift QuotaPresentation.swift QuotaWidget.swift)
 
 if [[ "$universal" == true ]]; then
     xcrun swiftc -parse-as-library -swift-version 5 -O \

@@ -1,0 +1,11 @@
+{
+  "instanceId": "antigravity",
+  "driver": "antigravity",
+  "enabled": true,
+  "status": "ready",
+  "auth": {
+    "status": "authenticated",
+    "type": "oauth-personal",
+    "label": "Fixture account"
+  }
+}

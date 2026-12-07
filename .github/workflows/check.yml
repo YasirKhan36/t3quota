@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Unit tests
+        run: bash macos/test.sh
       - name: Build
         run: bash macos/build.sh "$PWD/.build/t3quota.app"
       - name: Check provider discovery

@@ -91,8 +91,8 @@ struct QuotaSettingsSection<Content: View>: View {
 
 struct QuotaProviderCard: View {
     let provider: Provider
-    let snapshot: Snapshot?
-    let error: String?
+    let status: ProviderStatus?
+    let now: Date
     let monochrome: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -102,6 +102,27 @@ struct QuotaProviderCard: View {
 
     private var cardStroke: Color {
         Color.primary.opacity(colorScheme == .dark ? 0.095 : 0.085)
+    }
+
+    private var snapshot: Snapshot? { status?.snapshot }
+    private var isStale: Bool { snapshot.map { Staleness.isStale($0, at: now) } ?? false }
+
+    /// What to say under the limits, in priority order: a failed check, then old numbers.
+    private var note: (symbol: String, text: String)? {
+        if let problem = status?.problem {
+            let suffix: String
+            switch (snapshot, status?.source) {
+            case (nil, _): suffix = ""
+            case (_, .t3Cache?): suffix = " Showing T3 Code’s numbers instead."
+            default: suffix = " Showing the last numbers t3quota saw."
+            }
+            return ("exclamationmark.circle", problem + suffix)
+        }
+        guard isStale else { return nil }
+        let text = status?.source == .t3Cache
+            ? "T3 Code hasn’t updated these numbers recently. Open T3 Code to refresh them."
+            : "These numbers may be out of date. Try refreshing."
+        return ("clock", text)
     }
 
     var body: some View {
@@ -117,31 +138,45 @@ struct QuotaProviderCard: View {
                     .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
+                if status?.isLoading == true && snapshot != nil {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityLabel("Checking quota")
+                }
                 if let snapshot {
-                    Text(checkedLabel(for: snapshot.checked))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    HStack(spacing: 3) {
+                        if isStale {
+                            Image(systemName: "clock")
+                                .accessibilityHidden(true)
+                        }
+                        Text(Staleness.ageLabel(since: snapshot.checked, at: now))
+                            .monospacedDigit()
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(isStale && !monochrome ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help("\(status?.source?.description ?? "Checked") at \(snapshot.checked.formatted(date: .abbreviated, time: .standard))")
                 }
             }
 
             if let snapshot {
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach(snapshot.limits) { limit in
-                        QuotaLimitRow(limit: limit, monochrome: monochrome)
+                        QuotaLimitRow(limit: limit, now: now, monochrome: monochrome)
                     }
                 }
+                .opacity(isStale ? 0.6 : 1)
             }
 
-            if let error {
+            if let note {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
+                    Image(systemName: note.symbol)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(width: 14, alignment: .center)
                         .accessibilityHidden(true)
-                    Text(error)
+                    Text(note.text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -166,23 +201,17 @@ struct QuotaProviderCard: View {
                 .allowsHitTesting(false)
         }
     }
-
-    private func checkedLabel(for date: Date) -> String {
-        let formatted = date.formatted(
-            date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated,
-            time: .shortened
-        )
-        return "Checked \(formatted)"
-    }
 }
 
 private struct QuotaLimitRow: View {
     let limit: Limit
+    let now: Date
     let monochrome: Bool
     @Environment(\.colorScheme) private var colorScheme
 
-    private var isLow: Bool { limit.remaining < QuotaLayout.lowQuotaThreshold }
-    private var fraction: Double { max(0, min(1, limit.remaining / 100)) }
+    private var remaining: Double { limit.remaining(at: now) }
+    private var isLow: Bool { remaining < QuotaLayout.lowQuotaThreshold }
+    private var fraction: Double { max(0, min(1, remaining / 100)) }
 
     private var trackColor: Color {
         Color.primary.opacity(colorScheme == .dark ? 0.13 : 0.095)
@@ -208,7 +237,7 @@ private struct QuotaLimitRow: View {
                             .foregroundStyle(monochrome ? Color.secondary : Color.orange)
                             .accessibilityLabel("Low quota")
                     }
-                    Text(limit.remaining / 100, format: .percent.precision(.fractionLength(0...1)))
+                    Text(remaining / 100, format: .percent.precision(.fractionLength(0...1)))
                         .font(.caption.weight(.semibold).monospacedDigit())
                 }
             }
@@ -225,11 +254,130 @@ private struct QuotaLimitRow: View {
             }
             .frame(height: 5)
             .accessibilityHidden(true)
-            Text(limit.resetLabel)
+            Text(limit.resetLabel(at: now))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The collapsed dashboard: one line per provider, no bars. Up to three windows show inline as
+/// "5h 77%"; the full labels and reset times are in the tooltip.
+struct QuotaCompactList: View {
+    let providers: [Provider]
+    let statuses: [Provider: ProviderStatus]
+    let now: Date
+    let monochrome: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var cardFill: Color { Color.primary.opacity(colorScheme == .dark ? 0.045 : 0.032) }
+    private var cardStroke: Color { Color.primary.opacity(colorScheme == .dark ? 0.095 : 0.085) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
+                QuotaCompactRow(provider: provider, status: statuses[provider], now: now, monochrome: monochrome)
+                if index < providers.count - 1 {
+                    Divider().padding(.leading, 26)
+                }
+            }
+        }
+        .background(cardFill, in: RoundedRectangle(cornerRadius: QuotaLayout.cardRadius, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: QuotaLayout.cardRadius, style: .continuous)
+                .strokeBorder(cardStroke)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+private struct QuotaCompactRow: View {
+    let provider: Provider
+    let status: ProviderStatus?
+    let now: Date
+    let monochrome: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let maxInline = 3
+    private var snapshot: Snapshot? { status?.snapshot }
+    private var isStale: Bool { snapshot.map { Staleness.isStale($0, at: now) } ?? false }
+
+    private var tooltip: String {
+        var lines: [String] = []
+        if let snapshot {
+            for limit in snapshot.limits {
+                let percent = (limit.remaining(at: now) / 100).formatted(.percent.precision(.fractionLength(0...1)))
+                lines.append("\(limit.label): \(percent) left · \(limit.resetLabel(at: now))")
+            }
+            lines.append("\(Staleness.ageLabel(since: snapshot.checked, at: now)) · \(status?.source?.description ?? "")")
+        }
+        if let problem = status?.problem { lines.append(problem) }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(provider.indicatorColor(monochrome: monochrome, colorScheme: colorScheme))
+                .frame(width: QuotaLayout.dotSize, height: QuotaLayout.dotSize)
+                .accessibilityHidden(true)
+            Text(provider.rawValue)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .frame(width: 78, alignment: .leading)
+
+            if let snapshot {
+                HStack(spacing: 10) {
+                    ForEach(snapshot.limits.prefix(Self.maxInline)) { limit in
+                        chip(limit)
+                    }
+                }
+                .opacity(isStale ? 0.6 : 1)
+                Spacer(minLength: 4)
+                if status?.isLoading == true {
+                    ProgressView().controlSize(.mini)
+                } else if isStale || status?.problem != nil {
+                    Image(systemName: status?.problem != nil ? "exclamationmark.circle" : "clock")
+                        .font(.caption)
+                        .foregroundStyle(isStale && !monochrome ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                        .accessibilityLabel(status?.problem ?? "Numbers may be out of date")
+                }
+            } else if let problem = status?.problem {
+                Text(problem)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+            } else {
+                Text("Checking…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                ProgressView().controlSize(.mini)
+            }
+        }
+        .padding(.horizontal, QuotaLayout.cardPadding)
+        .padding(.vertical, 9)
+        .contentShape(Rectangle())
+        .help(tooltip)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(tooltip)
+    }
+
+    private func chip(_ limit: Limit) -> some View {
+        let remaining = limit.remaining(at: now)
+        let isLow = remaining < QuotaLayout.lowQuotaThreshold
+        return HStack(alignment: .firstTextBaseline, spacing: 3) {
+            Text(limit.shortLabel)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text(remaining / 100, format: .percent.precision(.fractionLength(0)))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(isLow && !monochrome ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+        }
+        .fixedSize()
     }
 }

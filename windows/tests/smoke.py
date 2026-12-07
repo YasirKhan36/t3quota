@@ -25,6 +25,8 @@ def run_check(executable, root, settings_path, hidden=None, instances=None):
         str(settings_path),
         "--t3-home",
         str(root),
+        # These checks cover T3's data; direct provider checks would read the test machine's own sign-ins.
+        "--no-direct",
     ]
     if hidden is not None:
         args.extend(["--hidden-providers", ",".join(hidden)])
