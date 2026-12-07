@@ -1,6 +1,6 @@
 cask "t3quota" do
-  version "1.0.1"
-  sha256 "2e0cd499ffe11292fb161cf9d3879232301d3f374fd80d8e42d1d04c24f0be94"
+  version "1.1.0"
+  sha256 "64631ea5bd27c43820a64cad39b43fb1b53d20c28f8f1d5ea56f29851c2bda2f"
 
   url "https://github.com/YasirKhan36/t3quota/releases/download/v#{version}/t3quota-v#{version}-macos-universal.zip"
   name "t3quota"
