@@ -118,11 +118,62 @@ public sealed partial class AntigravityQuotaClient
 
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(20);
 
-    public Snapshot FetchQuota(T3Installation installation, CancellationToken cancellationToken = default)
+    private const string FailedMessage = "Antigravity couldn’t report Gemini quota. Check that you’re signed in and retry.";
+
+    /// <summary>Which <c>agy</c> to run, and with which home folder (null keeps Antigravity's default).</summary>
+    public sealed record Launch(string Executable, string? Home);
+
+    public Snapshot FetchQuota(T3Installation installation, CancellationToken cancellationToken = default) =>
+        FetchQuota(new ReaderContext(installation), cancellationToken);
+
+    /// <summary>
+    /// Antigravity keeps its Google sign-in in the system credential store, not in its home folder, so any
+    /// <c>agy</c> can report quota. With one Google account in T3, keep using T3's runtime and that account's
+    /// profile. Otherwise use a standalone <c>agy</c> (or T3's binary) with Antigravity's own default home.
+    /// </summary>
+    public Snapshot FetchQuota(ReaderContext context, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(installation);
-        var instance = installation.GeminiInstance();
-        var runtimeDir = ResolveRuntimeDirectory(installation.Root);
+        ArgumentNullException.ThrowIfNull(context);
+        var launch = Plan(context);
+        var stdout = RunAntigravityUsage(launch, cancellationToken);
+        return ParseUsageOutput(stdout, DateTimeOffset.Now);
+    }
+
+    public static Launch Plan(ReaderContext context)
+    {
+        var installation = context.Installation;
+        var accounts = installation.AvailableInstances(Provider.Gemini);
+        if (accounts.Count > 1)
+            throw new LimitsUnavailableException("Gemini quota requires a single Google sign-in in T3.");
+        var standalone = context.FindExecutable("agy", "antigravity");
+
+        if (accounts.Count == 1)
+        {
+            var profileDir = Path.Combine(installation.Root, "userdata", "providers", "antigravity",
+                ComputeSha256Hex(accounts[0].InstanceId!));
+            if (!Directory.Exists(profileDir))
+                throw new LimitsUnavailableException("Sign in to Antigravity in T3 first.");
+            try
+            {
+                return new Launch(ResolveT3Runtime(installation.Root), profileDir);
+            }
+            catch (LimitsUnavailableException) when (standalone is not null)
+            {
+                return new Launch(standalone, profileDir);
+            }
+        }
+
+        string? t3Runtime = null;
+        try { t3Runtime = ResolveT3Runtime(installation.Root); } catch (LimitsUnavailableException) { }
+        var executable = standalone ?? t3Runtime
+            ?? throw new LimitsUnavailableException("Install the Antigravity CLI (agy) or T3 Code to check Gemini quota.");
+        return new Launch(executable, null);
+    }
+
+    /// <summary>T3's managed runtime, validated against the release T3 marked active.</summary>
+    public static string ResolveT3Runtime(string t3Root)
+    {
+        var runtimeDir = ResolveRuntimeDirectory(t3Root);
 
         RuntimeRelease? active;
         try
@@ -159,16 +210,8 @@ public sealed partial class AntigravityQuotaClient
             throw new LimitsUnavailableException("Update Antigravity in T3 to check quota.");
         }
 
-        var executablePath = ResolveExecutablePath(releaseDir, execName)
+        return ResolveExecutablePath(releaseDir, execName)
             ?? throw new LimitsUnavailableException("Update Antigravity in T3 to check quota.");
-
-        var profileId = ComputeSha256Hex(instance);
-        var profileDir = Path.Combine(installation.Root, "userdata", "providers", "antigravity", profileId);
-        if (!Directory.Exists(profileDir))
-            throw new LimitsUnavailableException("Sign in to Antigravity in T3 first.");
-
-        var stdout = RunAntigravityUsage(executablePath, profileDir, cancellationToken);
-        return ParseUsageOutput(stdout, DateTimeOffset.Now);
     }
 
     public static Snapshot ParseUsageOutput(string json, DateTimeOffset checkedAt)
@@ -220,7 +263,7 @@ public sealed partial class AntigravityQuotaClient
 
             limits.Add(new Limit(
                 window,
-                window == "5h" ? "5-hour limit" : "Weekly limit",
+                window == "5h" ? "5-hour limit" : "Weekly",
                 bucket.RemainingFraction.Value * 100.0,
                 resets));
         }
@@ -335,58 +378,33 @@ public sealed partial class AntigravityQuotaClient
             : new[] { "linux-x64" };
     }
 
-    private string RunAntigravityUsage(string executablePath, string profileDir, CancellationToken cancellationToken)
+    private string RunAntigravityUsage(Launch launch, CancellationToken cancellationToken)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"t3quota-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
 
         try
         {
-            var startInfo = new ProcessStartInfo
-            {
-                WorkingDirectory = tempDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-
             var nullLogPath = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
-            var isBatchScript = OperatingSystem.IsWindows()
-                && (executablePath.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
-                    || executablePath.EndsWith(".bat", StringComparison.OrdinalIgnoreCase));
-
-            if (isBatchScript)
+            System.Diagnostics.ProcessStartInfo startInfo;
+            try
             {
-                if (executablePath.Contains('"'))
-                    throw new LimitsUnavailableException("Update Antigravity in T3 to check quota.");
-
-                startInfo.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
-                startInfo.Arguments = $"/d /s /c \"\"{executablePath}\" --print /usage --output-format json --print-timeout 15s --log-file {nullLogPath}\"";
+                startInfo = ProcessLauncher.Create(launch.Executable,
+                    ["--print", "/usage", "--output-format", "json", "--print-timeout", "15s", "--log-file", nullLogPath],
+                    tempDir);
             }
-            else
+            catch (LimitsUnavailableException)
             {
-                startInfo.FileName = executablePath;
-                startInfo.ArgumentList.Add("--print");
-                startInfo.ArgumentList.Add("/usage");
-                startInfo.ArgumentList.Add("--output-format");
-                startInfo.ArgumentList.Add("json");
-                startInfo.ArgumentList.Add("--print-timeout");
-                startInfo.ArgumentList.Add("15s");
-                startInfo.ArgumentList.Add("--log-file");
-                startInfo.ArgumentList.Add(nullLogPath);
+                throw new LimitsUnavailableException("Update Antigravity in T3 to check quota.");
             }
 
             RemoveEnvironmentKeysCaseInsensitive(startInfo.Environment, StrippedEnvironmentKeys);
-            startInfo.Environment["GEMINI_HOME"] = profileDir;
+            if (launch.Home is not null)
+                startInfo.Environment["GEMINI_HOME"] = launch.Home;
             startInfo.Environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true";
 
             using var process = Process.Start(startInfo)
-                ?? throw new LimitsUnavailableException("Gemini quota unavailable. Check your T3 sign-in and retry.");
+                ?? throw new LimitsUnavailableException(FailedMessage);
 
             try
             {
@@ -417,11 +435,11 @@ public sealed partial class AntigravityQuotaClient
                 TryKillProcessTree(process);
                 if (cancellationToken.IsCancellationRequested)
                     throw;
-                throw new LimitsUnavailableException("Gemini quota unavailable. Check your T3 sign-in and retry.");
+                throw new LimitsUnavailableException("Antigravity took too long to report Gemini quota.");
             }
 
             if (process.ExitCode != 0)
-                throw new LimitsUnavailableException("Gemini quota unavailable. Check your T3 sign-in and retry.");
+                throw new LimitsUnavailableException(FailedMessage);
 
             return stdout;
         }

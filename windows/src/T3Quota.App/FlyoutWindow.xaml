@@ -29,158 +29,7 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <local:QuotaBarWidthConverter x:Key="BarWidthConverter" />
 
-        <Style x:Key="InverseBoolVisibility" TargetType="FrameworkElement">
-            <Setter Property="Visibility" Value="Collapsed" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding HasVisibleProviders}" Value="False">
-                    <Setter Property="Visibility" Value="Visible" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
-
-    <Border BorderBrush="{DynamicResource AppBorderBrush}"
-            BorderThickness="1"
-            Background="{DynamicResource AppSurfaceBrush}">
-        <StackPanel>
-            <!-- Header -->
-            <Grid Margin="14,10,14,10">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Canvas x:Name="HeaderGaugeCanvas"
-                            Width="16"
-                            Height="16"
-                            Margin="0,0,8,0"
-                            VerticalAlignment="Center" />
-                    <TextBlock Text="Quota remaining"
-                               FontSize="14"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource PrimaryTextBrush}"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="RefreshButton"
-                            Style="{StaticResource IconButtonStyle}"
-                            Click="OnRefreshClick"
-                            ToolTip="{Binding RefreshTooltip}"
-                            AutomationProperties.Name="{Binding RefreshTooltip}"
-                            Margin="0,0,4,0">
-                        <Grid Width="14" Height="14">
-                            <!-- Static refresh glyph -->
-                            <Path x:Name="RefreshGlyph"
-                                  Data="M 11.5,6.5 A 4.8,4.8 0 1 1 10.2,3.1 M 10.6,1.2 L 10.6,3.7 L 8.1,3.7"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.35"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round">
-                                <Path.Style>
-                                    <Style TargetType="Path">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                            <!-- Compact spinner while refreshing -->
-                            <Path x:Name="RefreshSpinner"
-                                  Data="M 7,1.5 A 5.5,5.5 0 1 1 1.5,7"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.5"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  RenderTransformOrigin="0.5,0.5">
-                                <Path.RenderTransform>
-                                    <RotateTransform x:Name="SpinnerRotate" Angle="0" />
-                                </Path.RenderTransform>
-                                <Path.Style>
-                                    <Style TargetType="Path">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <DataTrigger.EnterActions>
-                                                    <BeginStoryboard Name="SpinStory">
-                                                        <Storyboard RepeatBehavior="Forever">
-                                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
-                                                                             From="0"
-                                                                             To="360"
-                                                                             Duration="0:0:0.9" />
-                                                        </Storyboard>
-                                                    </BeginStoryboard>
-                                                </DataTrigger.EnterActions>
-                                                <DataTrigger.ExitActions>
-                                                    <StopStoryboard BeginStoryboardName="SpinStory" />
-                                                </DataTrigger.ExitActions>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                        </Grid>
-                    </Button>
-
-                    <Button x:Name="OptionsButton"
-                            Style="{StaticResource IconButtonStyle}"
-                            Click="OnOptionsClick"
-                            ToolTip="Widget options"
-                            AutomationProperties.Name="Widget options">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                        </StackPanel>
-                        <Button.ContextMenu>
-                            <ContextMenu x:Name="OptionsMenu">
-                                <MenuItem Header="Settings..." InputGestureText="Ctrl+," Click="OnOpenSettingsClick" />
-                                <Separator />
-                                <MenuItem Header="Quit t3quota" InputGestureText="Ctrl+Q" Click="OnQuitClick" />
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
-                </StackPanel>
-            </Grid>
-
-            <Border Height="1" Background="{DynamicResource DividerBrush}" />
-
-            <!-- Empty state -->
-            <StackPanel Style="{StaticResource InverseBoolVisibility}"
-                        Margin="14,26,14,26"
-                        HorizontalAlignment="Center">
-                <TextBlock Text="No providers shown"
-                           FontSize="13"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource PrimaryTextBrush}"
-                           HorizontalAlignment="Center"
-                           Margin="0,0,0,3" />
-                <TextBlock Text="Enable at least one provider in Settings."
-                           FontSize="12"
-                           Foreground="{DynamicResource SecondaryTextBrush}"
-                           HorizontalAlignment="Center"
-                           Margin="0,0,0,12" />
-                <Button Content="Open Settings..."
-                        Style="{StaticResource SubtleButtonStyle}"
-                        HorizontalAlignment="Center"
-                        Click="OnOpenSettingsClick" />
-            </StackPanel>
-
-            <!-- Provider cards -->
-            <ScrollViewer MaxHeight="524"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled"
-                          Visibility="{Binding HasVisibleProviders, Converter={StaticResource BoolToVis}}">
-                <ItemsControl ItemsSource="{Binding Cards}" Margin="14,12,14,4">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+        <DataTemplate x:Key="ProviderCardTemplate">
                             <Border CornerRadius="10"
                                     Padding="12,11,12,4"
                                     Margin="0,0,0,8"
@@ -208,17 +57,29 @@
                                         </StackPanel>
                                         <TextBlock Grid.Column="1"
                                                    Text="{Binding CheckedText}"
+                                                   ToolTip="{Binding CheckedTooltip}"
                                                    Visibility="{Binding HasCheckedText, Converter={StaticResource BoolToVis}}"
                                                    FontSize="10.5"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}"
                                                    HorizontalAlignment="Right"
                                                    VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis"
-                                                   Margin="8,0,0,0" />
+                                                   Margin="8,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding UseStaleWarningColor}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource LowWarningBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </Grid>
 
                                     <!-- Limit rows -->
                                     <ItemsControl ItemsSource="{Binding Limits}"
+                                                  Opacity="{Binding LimitsOpacity}"
                                                   Visibility="{Binding HasLimits, Converter={StaticResource BoolToVis}}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -342,8 +203,304 @@
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+
+        <DataTemplate x:Key="CompactRowTemplate">
+            <StackPanel ToolTip="{Binding Tooltip}" Background="Transparent">
+                <Grid Margin="12,9,12,9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="86" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Ellipse Width="6" Height="6" Fill="{Binding DotBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Name}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <ItemsControl Grid.Column="2"
+                                  ItemsSource="{Binding Chips}"
+                                  Opacity="{Binding ChipsOpacity}"
+                                  Visibility="{Binding HasChips, Converter={StaticResource BoolToVis}}"
+                                  VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Label}"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource SecondaryTextBrush}"
+                                               VerticalAlignment="Bottom"
+                                               Margin="0,0,3,1" />
+                                    <TextBlock Text="{Binding PercentText}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Bottom">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding UseWarningColor}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource LowWarningBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Grid.Column="2"
+                               Text="{Binding MessageText}"
+                               Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3"
+                               Text="{Binding AttentionGlyph}"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="12"
+                               Visibility="{Binding ShowAttention, Converter={StaticResource BoolToVis}}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding UseStaleWarningColor}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource LowWarningBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+                <Border Height="1"
+                        Background="{DynamicResource DividerBrush}"
+                        Margin="26,0,0,0"
+                        Visibility="{Binding IsSeparatorVisible, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <Style x:Key="InverseBoolVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasVisibleProviders}" Value="False">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="{DynamicResource AppBorderBrush}"
+            BorderThickness="1"
+            Background="{DynamicResource AppSurfaceBrush}">
+        <StackPanel>
+            <!-- Header -->
+            <Grid Margin="14,10,14,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Canvas x:Name="HeaderGaugeCanvas"
+                            Width="16"
+                            Height="16"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center" />
+                    <TextBlock Text="Quota remaining"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource PrimaryTextBrush}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="LayoutButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Click="OnLayoutClick"
+                            ToolTip="{Binding LayoutToggleTooltip}"
+                            AutomationProperties.Name="{Binding LayoutToggleTooltip}"
+                            Margin="0,0,4,0">
+                        <Grid Width="14" Height="14">
+                            <!-- Expanded: two stacked rows collapsing; compact: rows expanding -->
+                            <Path Data="M 2,3.5 L 12,3.5 M 2,7 L 12,7 M 2,10.5 L 12,10.5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCompact}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <Path Data="M 2.5,2 L 11.5,2 L 11.5,6 L 2.5,6 Z M 2.5,8 L 11.5,8 L 11.5,12 L 2.5,12 Z"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.25"
+                                  StrokeLineJoin="Round">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCompact}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="RefreshButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Click="OnRefreshClick"
+                            ToolTip="{Binding RefreshTooltip}"
+                            AutomationProperties.Name="{Binding RefreshTooltip}"
+                            Margin="0,0,4,0">
+                        <Grid Width="14" Height="14">
+                            <!-- Static refresh glyph -->
+                            <Path x:Name="RefreshGlyph"
+                                  Data="M 11.5,6.5 A 4.8,4.8 0 1 1 10.2,3.1 M 10.6,1.2 L 10.6,3.7 L 8.1,3.7"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.35"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round">
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <!-- Compact spinner while refreshing -->
+                            <Path x:Name="RefreshSpinner"
+                                  Data="M 7,1.5 A 5.5,5.5 0 1 1 1.5,7"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <RotateTransform x:Name="SpinnerRotate" Angle="0" />
+                                </Path.RenderTransform>
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                                <DataTrigger.EnterActions>
+                                                    <BeginStoryboard Name="SpinStory">
+                                                        <Storyboard RepeatBehavior="Forever">
+                                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                             From="0"
+                                                                             To="360"
+                                                                             Duration="0:0:0.9" />
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.EnterActions>
+                                                <DataTrigger.ExitActions>
+                                                    <StopStoryboard BeginStoryboardName="SpinStory" />
+                                                </DataTrigger.ExitActions>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Grid>
+                    </Button>
+
+                    <Button x:Name="OptionsButton"
+                            Style="{StaticResource IconButtonStyle}"
+                            Click="OnOptionsClick"
+                            ToolTip="Widget options"
+                            AutomationProperties.Name="Widget options">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
+                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
+                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu x:Name="OptionsMenu">
+                                <MenuItem Header="Settings..." InputGestureText="Ctrl+," Click="OnOpenSettingsClick" />
+                                <Separator />
+                                <MenuItem Header="Quit t3quota" InputGestureText="Ctrl+Q" Click="OnQuitClick" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <Border Height="1" Background="{DynamicResource DividerBrush}" />
+
+            <!-- Empty state -->
+            <StackPanel Style="{StaticResource InverseBoolVisibility}"
+                        Margin="14,26,14,26"
+                        HorizontalAlignment="Center">
+                <TextBlock Text="No providers shown"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,3" />
+                <TextBlock Text="Enable at least one provider in Settings."
+                           FontSize="12"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,0,0,12" />
+                <Button Content="Open Settings..."
+                        Style="{StaticResource SubtleButtonStyle}"
+                        HorizontalAlignment="Center"
+                        Click="OnOpenSettingsClick" />
+            </StackPanel>
+
+            <!-- Compact view: one line per provider, no bars -->
+            <Border CornerRadius="10"
+                    Margin="14,12,14,12"
+                    Background="{DynamicResource CardFillBrush}"
+                    BorderBrush="{DynamicResource CardStrokeBrush}"
+                    BorderThickness="1"
+                    Visibility="{Binding ShowCompact, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding CompactRows}" ItemTemplate="{StaticResource CompactRowTemplate}" />
+            </Border>
+
+            <!-- Provider cards: shown in full up to three providers -->
+            <ItemsControl ItemsSource="{Binding Cards}"
+                          ItemTemplate="{StaticResource ProviderCardTemplate}"
+                          Margin="14,12,14,4"
+                          Visibility="{Binding ShowCardsUnscrolled, Converter={StaticResource BoolToVis}}" />
+
+            <!-- Provider cards: more than three scroll -->
+            <ScrollViewer MaxHeight="524"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding ShowCardsScrolled, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding Cards}"
+                              ItemTemplate="{StaticResource ProviderCardTemplate}"
+                              Margin="14,12,14,4" />
             </ScrollViewer>
         </StackPanel>
     </Border>

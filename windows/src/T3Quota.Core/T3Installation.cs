@@ -1,17 +1,13 @@
-using System.Text.Json;
-
 namespace T3Quota.Core;
 
 public sealed class T3Installation
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true
-    };
-
     public string Root { get; }
     public IReadOnlyList<T3Cache> Caches { get; }
+    /// <summary>Instance ids whose cache file exists but could not be read this time (for example mid-write).</summary>
+    public IReadOnlySet<string> Unreadable { get; }
     public WidgetSettings Settings { get; }
+    public string CacheDirectory => Path.Combine(Root, "caches");
 
     public T3Installation(
         WidgetSettings? settings = null,
@@ -35,7 +31,7 @@ public sealed class T3Installation
             Root = Path.Combine(home, ".t3");
         }
 
-        Caches = LoadCaches(Path.Combine(Root, "caches"));
+        (Caches, Unreadable) = LoadCaches(Path.Combine(Root, "caches"));
     }
 
     public bool HasCachesDirectory => Directory.Exists(Path.Combine(Root, "caches"));
@@ -55,39 +51,48 @@ public sealed class T3Installation
         }
     }
 
+    /// <summary>Signed-in instances that can report quota, used to populate the account picker.</summary>
     public IReadOnlyList<T3Cache> AvailableInstances(Provider provider)
     {
         var driver = provider.Driver();
         return Caches
             .Where(c =>
-                c.Enabled
+                c.IsSignedIn
                 && string.Equals(c.Driver, driver, StringComparison.Ordinal)
-                && string.Equals(c.Auth?.Status, "authenticated", StringComparison.Ordinal)
                 && (provider == Provider.Gemini
                     ? string.Equals(c.Auth?.Type, "oauth-personal", StringComparison.Ordinal)
                     : c.ToSnapshot() is not null))
             .ToList();
     }
 
+    /// <summary>
+    /// The numbers for the single instance the widget shows. A pinned instance is used as-is. Otherwise the
+    /// choice is stable: T3's default instance (named after the driver) when it has data, then the first by
+    /// name. It never hops between accounts depending on which one T3 checked most recently.
+    /// </summary>
     public Snapshot CachedQuota(Provider provider)
     {
-        var candidates = SelectedInstances(provider);
-        Snapshot? latest = null;
-        foreach (var candidate in candidates)
+        var driver = provider.Driver();
+        var signedIn = Caches
+            .Where(c => c.IsSignedIn && string.Equals(c.Driver, driver, StringComparison.Ordinal))
+            .ToList();
+
+        if (Settings.Instances.TryGetValue(provider, out var selected))
         {
-            var snapshot = candidate.ToSnapshot();
-            if (snapshot is not null && (latest is null || snapshot.Checked > latest.Checked))
-            {
-                latest = snapshot;
-            }
+            var pinned = signedIn.FirstOrDefault(c => string.Equals(c.InstanceId, selected, StringComparison.Ordinal))?.ToSnapshot();
+            return pinned ?? throw new LimitsUnavailableException($"Selected {provider.DisplayName()} instance has no quota data.");
         }
 
-        if (latest is not null)
-            return latest;
+        var withData = signedIn.Where(c => c.ToSnapshot() is not null).ToList();
+        var preferred = withData.FirstOrDefault(c => string.Equals(c.InstanceId, driver, StringComparison.Ordinal))
+            ?? withData.FirstOrDefault();
+        if (preferred?.ToSnapshot() is { } snapshot)
+            return snapshot;
 
-        if (Settings.Instances.ContainsKey(provider))
-            throw new LimitsUnavailableException($"Selected {provider.DisplayName()} instance has no quota data.");
-
+        if (signedIn.Select(c => c.UnavailableMessage).FirstOrDefault(m => m is not null) is { } reason)
+            throw new LimitsUnavailableException(reason);
+        if (signedIn.Count == 0)
+            throw new LimitsUnavailableException($"Sign in to {provider.DisplayName()} in T3 to see quota.");
         throw new LimitsUnavailableException("T3 has no recent quota data.");
     }
 
@@ -101,17 +106,6 @@ public sealed class T3Installation
             throw new LimitsUnavailableException("Sign in to Antigravity with a Google account in T3.");
 
         return accounts[0].InstanceId!;
-    }
-
-    private IReadOnlyList<T3Cache> SelectedInstances(Provider provider)
-    {
-        var candidates = AvailableInstances(provider);
-        if (!Settings.Instances.TryGetValue(provider, out var selected))
-            return candidates;
-
-        return candidates
-            .Where(c => string.Equals(c.InstanceId, selected, StringComparison.Ordinal))
-            .ToList();
     }
 
     private static string ExpandPath(string rawPath, string userProfile)
@@ -138,54 +132,46 @@ public sealed class T3Installation
         }
     }
 
-    private static IReadOnlyList<T3Cache> LoadCaches(string cacheDirectory)
+    private static (IReadOnlyList<T3Cache>, IReadOnlySet<string>) LoadCaches(string cacheDirectory)
     {
+        var unreadable = new HashSet<string>(StringComparer.Ordinal);
         if (!Directory.Exists(cacheDirectory))
-            return [];
+            return ([], unreadable);
 
-        var results = new List<T3Cache>();
         IEnumerable<string> files;
         try
         {
-            files = Directory.EnumerateFiles(cacheDirectory, "*.json", SearchOption.TopDirectoryOnly);
+            files = Directory.EnumerateFiles(cacheDirectory, "*.json", SearchOption.TopDirectoryOnly).ToList();
         }
         catch
         {
-            return [];
+            return ([], unreadable);
         }
 
+        var results = new List<T3Cache>();
         foreach (var file in files)
         {
+            var expectedId = Path.GetFileNameWithoutExtension(file);
             try
             {
-                var fileName = Path.GetFileName(file);
-                if (fileName.StartsWith('.'))
+                if (Path.GetFileName(file).StartsWith('.'))
+                    continue;
+                if ((File.GetAttributes(file) & FileAttributes.Hidden) != 0)
                     continue;
 
-                var attributes = File.GetAttributes(file);
-                if ((attributes & FileAttributes.Hidden) != 0)
+                var cache = T3Cache.Parse(File.ReadAllText(file));
+                if (cache is null || !string.Equals(cache.InstanceId, expectedId, StringComparison.Ordinal))
                     continue;
-
-                var json = File.ReadAllText(file);
-                var cache = JsonSerializer.Deserialize<T3Cache>(json, JsonOptions);
-                var expectedId = Path.GetFileNameWithoutExtension(file);
-                if (cache is null
-                    || string.IsNullOrEmpty(cache.InstanceId)
-                    || string.IsNullOrEmpty(cache.Driver)
-                    || !string.Equals(cache.InstanceId, expectedId, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
                 results.Add(cache);
             }
             catch
             {
-                // Ignore unreadable or invalid cache files.
+                // Caught mid-write, or not JSON. The store keeps the last good numbers for a moment.
+                unreadable.Add(expectedId);
             }
         }
 
         results.Sort((a, b) => StringComparer.Ordinal.Compare(a.InstanceId, b.InstanceId));
-        return results;
+        return (results, unreadable);
     }
 }

@@ -55,28 +55,36 @@ internal static class ScreenshotCapture
                     new[]
                     {
                         new Limit("s1", "5-hour limit", 64.0, now.AddHours(3).AddMinutes(15)),
-                        new Limit("w1", "Weekly limit", 82.0, now.AddDays(4))
+                        new Limit("w1", "Weekly", 82.0, now.AddDays(4))
                     }),
                 [Provider.Claude] = new Snapshot(
                     now.AddMinutes(-1),
                     new[]
                     {
                         new Limit("s1", "5-hour limit", 11.5, now.AddHours(1).AddMinutes(40)),
-                        new Limit("w1", "Weekly limit", 54.0, now.AddDays(3))
+                        new Limit("w1", "Weekly", 54.0, now.AddDays(3))
                     }),
                 [Provider.Gemini] = new Snapshot(
                     now,
                     new[]
                     {
                         new Limit("5h", "5-hour limit", 78.0, now.AddHours(4).AddMinutes(5)),
-                        new Limit("weekly", "Weekly limit", 91.0, now.AddDays(5))
+                        new Limit("weekly", "Weekly", 91.0, now.AddDays(5))
                     })
             };
 
-            using var model = new QuotaViewModel(store, new AntigravityQuotaClient(), themeManager);
-            model.LoadSampleSnapshotsForPreview(
+            // No live readers: screenshots never touch real accounts.
+            using var quotaStore = new QuotaStore(
+                store,
+                readers: new Dictionary<Provider, ILiveReader>(),
+                initialSettings: settings);
+            using var model = new QuotaViewModel(quotaStore, themeManager);
+            var sampleStatuses = new Dictionary<Provider, ProviderStatus>();
+            foreach (var (provider, snapshot) in sampleSnapshots)
+                sampleStatuses[provider] = new ProviderStatus(snapshot, QuotaSource.Live, null, false);
+            model.LoadSampleStatusesForPreview(
                 new[] { Provider.Codex, Provider.Claude, Provider.Gemini },
-                sampleSnapshots);
+                sampleStatuses);
 
             // Capture Flyout in Dark, Light, and Dark Monochrome
             var flyout = new FlyoutWindow(model, themeManager, () => { }, () => { }, dismissOnDeactivate: false);
@@ -98,6 +106,12 @@ internal static class ScreenshotCapture
             themeManager.Apply(AppearancePreference.Light, app);
             await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-light.png"));
+
+            quotaStore.ToggleCompactLayout();
+            themeManager.Apply(AppearancePreference.Dark, app);
+            await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-compact-dark.png"));
+            quotaStore.ToggleCompactLayout();
             flyout.Close();
 
             // Capture Settings in Dark

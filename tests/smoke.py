@@ -21,6 +21,8 @@ def run_check(executable, root, **overrides):
     preferences = {
         "T3Home": str(root), "HiddenProviders": "()",
         "CodexInstance": "", "ClaudeInstance": "",
+        # These checks cover T3's data; direct provider checks would read the test machine's own sign-ins.
+        "CheckProvidersDirectly": "NO",
         **overrides,
     }
     arguments = [item for key, value in preferences.items() for item in (f"-{key}", value)]

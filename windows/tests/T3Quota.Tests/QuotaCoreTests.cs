@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using T3Quota.Core;
 using Xunit;
 
@@ -267,7 +268,7 @@ public sealed class QuotaCoreTests : IDisposable
         {
             var code = QuotaDiagnostics.RunCheck(
                 sw,
-                new CheckOptions(SettingsPath: settingsPath, T3HomeOverride: t3Root),
+                new CheckOptions(SettingsPath: settingsPath, T3HomeOverride: t3Root, CheckProvidersDirectly: false),
                 getEnvironmentVariable: _ => null);
 
             Assert.Equal(0, code);
@@ -284,7 +285,8 @@ public sealed class QuotaCoreTests : IDisposable
                 new CheckOptions(
                     SettingsPath: settingsPath,
                     T3HomeOverride: t3Root,
-                    InstanceOverrides: new Dictionary<Provider, string?> { [Provider.Codex] = "codex-without-limits" }),
+                    InstanceOverrides: new Dictionary<Provider, string?> { [Provider.Codex] = "codex-without-limits" },
+                    CheckProvidersDirectly: false),
                 getEnvironmentVariable: _ => null);
 
             Assert.Equal(1, code);
@@ -301,7 +303,8 @@ public sealed class QuotaCoreTests : IDisposable
                 new CheckOptions(
                     SettingsPath: settingsPath,
                     T3HomeOverride: t3Root,
-                    HiddenProvidersOverride: [Provider.Claude, Provider.Gemini]),
+                    HiddenProvidersOverride: [Provider.Claude, Provider.Gemini],
+                    CheckProvidersDirectly: false),
                 getEnvironmentVariable: _ => null);
 
             Assert.Equal(0, code);
@@ -316,7 +319,7 @@ public sealed class QuotaCoreTests : IDisposable
         {
             var code = QuotaDiagnostics.RunCheck(
                 sw,
-                new CheckOptions(SettingsPath: settingsPath, T3HomeOverride: t3Root),
+                new CheckOptions(SettingsPath: settingsPath, T3HomeOverride: t3Root, CheckProvidersDirectly: false),
                 getEnvironmentVariable: _ => null);
 
             Assert.Equal(1, code);
@@ -341,7 +344,267 @@ public sealed class QuotaCoreTests : IDisposable
         var now = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
         Assert.Equal("Full quota available", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 100, null), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
         Assert.Equal("Reset time unavailable", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 80, null), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
-        Assert.Equal("Refresh to check reset", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 80, now.AddMinutes(-1)), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
+        Assert.Equal("Reset at 11:59 · waiting for new numbers", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 80, now.AddMinutes(-1)), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
+
+        Assert.Equal("Checked just now", QuotaFormatting.FormatAgeLabel(now.AddSeconds(-20), now));
+        Assert.Equal("Checked 7 min ago", QuotaFormatting.FormatAgeLabel(now.AddMinutes(-7), now));
+        Assert.Equal("Checked 3 hr ago", QuotaFormatting.FormatAgeLabel(now.AddHours(-3), now));
+    }
+
+    [Fact]
+    public void Limits_ProjectPassedResets_AndShortenLabels()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.Zero);
+        var past = new Limit("s", "5-hour limit", 12, now.AddMinutes(-30));
+        var future = new Limit("w", "Weekly", 40, now.AddHours(2));
+        Assert.True(past.HasReset(now));
+        Assert.Equal(100, past.RemainingAt(now));
+        Assert.Equal(40, future.RemainingAt(now));
+        Assert.Equal(40, new Snapshot(now, [past, future]).LowestRemaining(now));
+
+        Assert.Equal("5h", past.ShortLabel);
+        Assert.Equal("Wk", future.ShortLabel);
+        Assert.Equal("Opus", new Limit("o", "Weekly (Opus)", 1, null).ShortLabel);
+
+        Assert.True(Staleness.IsStale(new Snapshot(now.AddMinutes(-16), []), now));
+        Assert.False(Staleness.IsStale(new Snapshot(now.AddMinutes(-14), []), now));
+    }
+
+    [Fact]
+    public void SharedFixtures_MatchExpectedResults()
+    {
+        var fixtures = FindRepoPath("tests", "fixtures");
+        using var expected = JsonDocument.Parse(File.ReadAllText(Path.Combine(fixtures, "expected.json")));
+        var root = expected.RootElement;
+        var now = DateTimeOffset.Parse(root.GetProperty("now").GetString()!, CultureInfo.InvariantCulture);
+        Assert.Equal(root.GetProperty("staleAfterMinutes").GetDouble(), Staleness.Threshold.TotalMinutes);
+
+        T3Installation Load(Action<WidgetSettings>? configure = null)
+        {
+            var settings = new WidgetSettings { T3Home = Path.Combine(fixtures, "t3-home") };
+            configure?.Invoke(settings);
+            return new T3Installation(settings, _ => null);
+        }
+
+        var installation = Load();
+        Assert.Equal(
+            root.GetProperty("providers").EnumerateArray().Select(p => p.GetString()).ToArray(),
+            installation.Providers.Select(p => p.ToString()).ToArray());
+        Assert.Equal(
+            root.GetProperty("unreadable").EnumerateArray().Select(p => p.GetString()!).Order().ToArray(),
+            installation.Unreadable.Order().ToArray());
+
+        void Verify(string name, JsonElement spec, T3Installation source)
+        {
+            Assert.True(ProviderExtensions.TryParse(name.Split('=')[0], out var provider), name);
+            Snapshot snapshot;
+            try
+            {
+                snapshot = source.CachedQuota(provider);
+            }
+            catch (LimitsUnavailableException ex)
+            {
+                Assert.True(spec.TryGetProperty("error", out var error), $"{name}: unexpected error {ex.Message}");
+                Assert.Equal(error.GetString(), ex.Message);
+                return;
+            }
+            Assert.False(spec.TryGetProperty("error", out _), $"{name}: expected an error");
+            if (spec.TryGetProperty("stale", out var stale))
+                Assert.Equal(stale.GetBoolean(), Staleness.IsStale(snapshot, now));
+            var limits = spec.GetProperty("limits").EnumerateArray().ToList();
+            Assert.Equal(limits.Count, snapshot.Limits.Count);
+            for (var i = 0; i < limits.Count; i++)
+            {
+                var (limit, want) = (snapshot.Limits[i], limits[i]);
+                Assert.Equal(want.GetProperty("id").GetString(), limit.Id);
+                Assert.Equal(want.GetProperty("label").GetString(), limit.Label);
+                Assert.Equal(want.GetProperty("remaining").GetDouble(), limit.Remaining);
+                Assert.Equal(want.GetProperty("remainingNow").GetDouble(), limit.RemainingAt(now));
+                Assert.Equal(want.GetProperty("hasReset").GetBoolean(), limit.HasReset(now));
+            }
+        }
+
+        foreach (var entry in root.GetProperty("cachedQuota").EnumerateObject())
+            Verify(entry.Name, entry.Value, installation);
+        foreach (var entry in root.GetProperty("pinned").EnumerateObject())
+        {
+            var parts = entry.Name.Split('=');
+            Assert.True(ProviderExtensions.TryParse(parts[0], out var provider));
+            Verify(entry.Name, entry.Value, Load(s => s.Instances[provider] = parts[1]));
+        }
+    }
+
+    [Fact]
+    public void LiveParsers_ReadClaudeAndCodexResponses()
+    {
+        var now = new DateTimeOffset(2026, 12, 7, 2, 0, 0, TimeSpan.Zero);
+        var claude = ClaudeReader.Parse(
+            """{"five_hour":{"utilization":23.0,"resets_at":"2026-12-07T05:00:00Z"},"seven_day":{"utilization":8},"seven_day_opus":null}""",
+            now);
+        Assert.Equal(new[] { "5-hour limit", "Weekly" }, claude.Limits.Select(l => l.Label).ToArray());
+        Assert.Equal(77, claude.Limits[0].Remaining);
+        Assert.Equal(92, claude.Limits[1].Remaining);
+        Assert.NotNull(claude.Limits[0].Resets);
+        Assert.Throws<LimitsUnavailableException>(() => ClaudeReader.Parse("{}", now));
+        Assert.Throws<LimitsUnavailableException>(() => ClaudeReader.Parse("not json", now));
+
+        var codex = CodexReader.Parse(
+            JsonNode.Parse("""{"rateLimits":{"primary":{"usedPercent":23,"windowDurationMins":300,"resetsAt":1765090000},"secondary":{"usedPercent":35,"windowDurationMins":10080}}}"""),
+            now);
+        Assert.Equal(new[] { "5-hour limit", "Weekly" }, codex.Limits.Select(l => l.Label).ToArray());
+        Assert.Equal(77, codex.Limits[0].Remaining);
+        Assert.Equal(65, codex.Limits[1].Remaining);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1765090000), codex.Limits[0].Resets);
+        Assert.Throws<LimitsUnavailableException>(() => CodexReader.Parse(JsonNode.Parse("{}"), now));
+    }
+
+    [Fact]
+    public void Store_PrefersTheNewerOfLiveAndCachedNumbers()
+    {
+        var t3Root = CreateT3Dir();
+        WriteCache(t3Root, "claude-pro", "claudeAgent", "Claude Pro",
+        [
+            new { id = "s1", kind = "session", label = "Session", windowDurationMins = 300, usedPercent = 50.0 }
+        ]);
+        var cachedAt = DateTimeOffset.Parse("2026-11-28T12:00:00Z", CultureInfo.InvariantCulture);
+
+        // Newer live numbers win.
+        var fresh = new FakeReader(() => new Snapshot(cachedAt.AddMinutes(5), [new Limit("five_hour", "5-hour limit", 90, null)]));
+        using (var store = CreateStore(t3Root, fresh))
+        {
+            store.Start();
+            WaitUntil(() => store.Statuses.TryGetValue(Provider.Claude, out var s) && !s.IsLoading);
+            var status = store.Statuses[Provider.Claude];
+            Assert.Equal(QuotaSource.Live, status.Source);
+            Assert.Equal(90, status.Snapshot!.Limits[0].Remaining);
+            Assert.Null(status.Problem);
+        }
+
+        // Older live numbers lose to T3's.
+        var old = new FakeReader(() => new Snapshot(cachedAt.AddMinutes(-5), [new Limit("five_hour", "5-hour limit", 90, null)]));
+        using (var store = CreateStore(t3Root, old))
+        {
+            store.Start();
+            WaitUntil(() => store.Statuses.TryGetValue(Provider.Claude, out var s) && !s.IsLoading);
+            var status = store.Statuses[Provider.Claude];
+            Assert.Equal(QuotaSource.T3Cache, status.Source);
+            Assert.Equal(50, status.Snapshot!.Limits[0].Remaining);
+        }
+
+        // A failed check keeps T3's numbers and says why.
+        var failing = new FakeReader(() => throw new LimitsUnavailableException("Sign in to Claude Code to see Claude quota."));
+        using (var store = CreateStore(t3Root, failing))
+        {
+            store.Start();
+            WaitUntil(() => store.Statuses.TryGetValue(Provider.Claude, out var s) && !s.IsLoading);
+            var status = store.Statuses[Provider.Claude];
+            Assert.Equal(QuotaSource.T3Cache, status.Source);
+            Assert.Equal("Sign in to Claude Code to see Claude quota.", status.Problem);
+        }
+
+        // With direct checks off, the reader is never called.
+        var unused = new FakeReader(() => throw new InvalidOperationException("should not run"));
+        using (var store = CreateStore(t3Root, unused, s => s.CheckProvidersDirectly = false))
+        {
+            store.Start();
+            store.Refresh();
+            Assert.Equal(0, unused.Calls);
+            Assert.Equal(QuotaSource.T3Cache, store.Statuses[Provider.Claude].Source);
+        }
+    }
+
+    [Fact]
+    public void Store_RunsOneCheckAtATime_AndQueuesOneMore()
+    {
+        var t3Root = CreateT3Dir();
+        using var gate = new SemaphoreSlim(0);
+        var reader = new FakeReader(() =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(10));
+            return new Snapshot(DateTimeOffset.Now, [new Limit("five_hour", "5-hour limit", 70, null)]);
+        });
+        using var store = CreateStore(t3Root, reader);
+
+        store.Start();
+        WaitUntil(() => reader.Calls == 1);
+        Assert.True(store.Statuses[Provider.Claude].IsLoading);
+
+        store.Refresh();
+        store.Refresh();
+        store.Refresh();
+        Assert.Equal(1, reader.Calls);
+
+        gate.Release();
+        WaitUntil(() => reader.Calls == 2);
+        gate.Release();
+        WaitUntil(() => !store.Statuses[Provider.Claude].IsLoading);
+        Thread.Sleep(200);
+        Assert.Equal(2, reader.Calls);
+        Assert.Equal(QuotaSource.Live, store.Statuses[Provider.Claude].Source);
+    }
+
+    [Fact]
+    public void Store_ToggleCompactLayout_PersistsTheChoice()
+    {
+        var t3Root = CreateT3Dir();
+        var settingsPath = Path.Combine(_tempRoot, "compact-settings.json");
+        var settingsStore = new SettingsStore(settingsPath);
+        using var store = new QuotaStore(
+            settingsStore,
+            readers: new Dictionary<Provider, ILiveReader>(),
+            installationFactory: s => new T3Installation(s, _ => null),
+            initialSettings: new WidgetSettings { T3Home = t3Root });
+
+        Assert.False(store.Settings.CompactLayout);
+        store.ToggleCompactLayout();
+        Assert.True(store.Settings.CompactLayout);
+        Assert.True(settingsStore.Load().CompactLayout);
+        Assert.True(settingsStore.Load().CheckProvidersDirectly);
+    }
+
+    private QuotaStore CreateStore(string t3Root, ILiveReader claudeReader, Action<WidgetSettings>? configure = null)
+    {
+        var settings = new WidgetSettings { T3Home = t3Root };
+        configure?.Invoke(settings);
+        return new QuotaStore(
+            new SettingsStore(Path.Combine(_tempRoot, $"settings-{Guid.NewGuid():N}.json")),
+            readers: new Dictionary<Provider, ILiveReader> { [Provider.Claude] = claudeReader },
+            installationFactory: s => new T3Installation(s, _ => null),
+            initialSettings: settings);
+    }
+
+    private static void WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException("Condition was not met in time.");
+            Thread.Sleep(10);
+        }
+    }
+
+    private static string FindRepoPath(params string[] parts)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine([dir.FullName, .. parts]);
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        throw new DirectoryNotFoundException(string.Join('/', parts));
+    }
+
+    private sealed class FakeReader(Func<Snapshot> fetch) : ILiveReader
+    {
+        private int _calls;
+        public int Calls => Volatile.Read(ref _calls);
+        public TimeSpan BackgroundInterval => TimeSpan.FromMinutes(5);
+
+        public Task<Snapshot> FetchAsync(ReaderContext context, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            return Task.FromResult(fetch());
+        }
     }
 
     private string CreateT3Dir()

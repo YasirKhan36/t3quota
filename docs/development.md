@@ -40,6 +40,7 @@ Run the local builds and smoke tests without real accounts:
 
 ```sh
 # macOS
+bash macos/test.sh
 bash macos/build.sh "$PWD/.build/t3quota.app"
 python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
 python3 tests/test_packaging.py

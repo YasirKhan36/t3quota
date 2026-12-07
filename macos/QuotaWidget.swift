@@ -44,121 +44,17 @@ extension AppearancePreference {
     }
 }
 
-@MainActor final class QuotaModel: ObservableObject {
-    @Published private(set) var settings = WidgetSettings.load()
-    @Published private var previewMonochromeAccent: Bool?
-    @Published private(set) var providers = Provider.allCases.filter(\.showByDefault)
-    @Published var snapshots: [Provider: Snapshot] = [:]
-    @Published var errors: [Provider: String] = [:]
-    @Published var refreshing = false
-    var onStatusUpdate: (() -> Void)?
-    private var refreshTask: Task<Void, Never>?
-
-    var visibleProviders: [Provider] { settings.visibleProviders(in: providers) }
-    var monochromeAccent: Bool { previewMonochromeAccent ?? settings.monochromeAccent }
-
-    var lowestRemainingQuota: Double? {
-        visibleProviders
-            .compactMap { snapshots[$0]?.limits }
-            .flatMap { $0 }
-            .map(\.remaining)
-            .min()
-    }
-
-    var statusSymbolName: String {
-        guard let lowest = lowestRemainingQuota else {
-            return "gauge.with.dots.needle.67percent"
-        }
-        switch lowest {
-        case 80...: return "gauge.with.dots.needle.100percent"
-        case 50..<80: return "gauge.with.dots.needle.67percent"
-        case 15..<50: return "gauge.with.dots.needle.33percent"
-        default: return "gauge.with.dots.needle.0percent"
-        }
-    }
-
-    var statusToolTip: String {
-        guard let lowest = lowestRemainingQuota else { return "t3quota" }
-        let formatted = (lowest / 100).formatted(.percent.precision(.fractionLength(0...0)))
-        return "t3quota: lowest \(formatted) remaining"
-    }
-
-    func setAppearancePreview(monochromeAccent: Bool) {
-        previewMonochromeAccent = monochromeAccent
-    }
-
-    func clearAppearancePreview() {
-        previewMonochromeAccent = nil
-    }
-
-    func readT3Caches(installation: T3Installation? = nil) {
-        let installation = installation ?? T3Installation(settings: settings)
-        let detectedProviders = installation.providers
-        if providers != detectedProviders { providers = detectedProviders }
-        for provider in visibleProviders where provider != .gemini {
-            do {
-                snapshots[provider] = try installation.cachedQuota(for: provider)
-                errors[provider] = nil
-            } catch {
-                snapshots[provider] = nil
-                errors[provider] = (error as? LimitsUnavailable)?.errorDescription
-                    ?? "Quota unavailable from T3."
-            }
-        }
-        onStatusUpdate?()
-    }
-
-    func apply(_ newSettings: WidgetSettings) {
-        guard newSettings != settings else { return }
-        let previous = settings
-        let needsRefresh = newSettings.requiresQuotaRefresh(comparedTo: previous)
-        if needsRefresh {
-            let installation = T3Installation(settings: newSettings)
-            guard !newSettings.visibleProviders(in: installation.providers).isEmpty else { return }
-        }
-        newSettings.save()
-        settings = newSettings
-        guard needsRefresh else { return }
-        refreshTask?.cancel()
-        refreshing = false
-        snapshots.removeAll()
-        errors.removeAll()
-        onStatusUpdate?()
-        refresh()
-    }
-
-    func refresh() {
-        let installation = T3Installation(settings: settings)
-        readT3Caches(installation: installation)
-        guard visibleProviders.contains(.gemini), !refreshing else { return }
-
-        refreshing = true
-        refreshTask = Task {
-            let result = await Task.detached(priority: .utility) {
-                Result { try geminiQuota(installation: installation) }
-            }.value
-            guard !Task.isCancelled else { return }
-            refreshing = false
-            switch result {
-            case .success(let snapshot):
-                snapshots[.gemini] = snapshot
-                errors[.gemini] = nil
-            case .failure(let error):
-                errors[.gemini] = (error as? LimitsUnavailable)?.errorDescription
-                    ?? "Gemini quota unavailable. Try refreshing."
-            }
-            onStatusUpdate?()
-        }
-    }
-}
-
 struct QuotaView: View {
-    @ObservedObject var model: QuotaModel
+    @ObservedObject var model: QuotaStore
     let openSettings: () -> Void
     let quit: () -> Void
     @State private var listHeight: CGFloat = 380
     @State private var hoveredRefresh = false
+    @State private var hoveredLayout = false
     @State private var hoveredOptions = false
+
+    /// Up to this many detailed cards show in full; more scroll.
+    private static let unscrolledCardLimit = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -175,11 +71,22 @@ struct QuotaView: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
                     Button {
-                        guard !model.refreshing else { return }
+                        withAnimation(.snappy(duration: 0.2)) { model.toggleCompactLayout() }
+                    } label: {
+                        Image(systemName: model.settings.compactLayout
+                              ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                            .modifier(QuotaIconButtonChrome(isHovered: hoveredLayout, isDisabled: false))
+                    }
+                    .buttonStyle(.borderless)
+                    .onHover { hoveredLayout = $0 }
+                    .accessibilityLabel(model.settings.compactLayout ? "Show details" : "Show compact view")
+                    .help(model.settings.compactLayout ? "Show details" : "Show compact view")
+
+                    Button {
                         model.refresh()
                     } label: {
                         Group {
-                            if model.refreshing {
+                            if model.isRefreshing {
                                 ProgressView()
                                     .controlSize(.small)
                                     .scaleEffect(0.75)
@@ -187,13 +94,12 @@ struct QuotaView: View {
                                 Image(systemName: "arrow.clockwise")
                             }
                         }
-                        .modifier(QuotaIconButtonChrome(isHovered: hoveredRefresh && !model.refreshing, isDisabled: false))
+                        .modifier(QuotaIconButtonChrome(isHovered: hoveredRefresh, isDisabled: false))
                     }
                     .buttonStyle(.borderless)
-                    .allowsHitTesting(!model.refreshing)
                     .onHover { hoveredRefresh = $0 }
-                    .accessibilityLabel(model.refreshing ? "Refreshing quota" : "Refresh quota")
-                    .help(model.refreshing ? "Refreshing quota…" : "Refresh quota")
+                    .accessibilityLabel(model.isRefreshing ? "Refreshing quota" : "Refresh quota")
+                    .help(model.isRefreshing ? "Refreshing quota… Click again to check once more when it finishes." : "Refresh quota")
 
                     Menu {
                         Button("Settings…", action: openSettings)
@@ -237,6 +143,16 @@ struct QuotaView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
                 .padding(.horizontal, QuotaLayout.inset)
+            } else if model.settings.compactLayout {
+                QuotaCompactList(
+                    providers: model.visibleProviders,
+                    statuses: model.statuses,
+                    now: model.now,
+                    monochrome: model.monochromeAccent
+                )
+                .padding(QuotaLayout.inset)
+            } else if model.visibleProviders.count <= Self.unscrolledCardLimit {
+                providerCards
             } else {
                 ScrollView {
                     providerCards
@@ -251,6 +167,7 @@ struct QuotaView: View {
         .fixedSize(horizontal: false, vertical: true)
         .onDisappear {
             hoveredRefresh = false
+            hoveredLayout = false
             hoveredOptions = false
         }
     }
@@ -260,8 +177,8 @@ struct QuotaView: View {
             ForEach(model.visibleProviders) { provider in
                 QuotaProviderCard(
                     provider: provider,
-                    snapshot: model.snapshots[provider],
-                    error: model.errors[provider],
+                    status: model.statuses[provider],
+                    now: model.now,
                     monochrome: model.monochromeAccent
                 )
             }
@@ -319,6 +236,26 @@ struct SettingsView: View {
                                 .toggleStyle(.switch)
                                 .controlSize(.small)
                                 .disabled(!LaunchAtLogin.isSupported)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                    }
+
+                    QuotaSettingsSection(title: "Sources") {
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Check providers directly")
+                                Text("Ask Claude and Codex for live numbers using their own sign-ins. When off, or for a pinned account, t3quota reads T3 Code’s numbers.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Toggle("Check providers directly", isOn: $draft.checkProvidersDirectly)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 11)
@@ -539,53 +476,47 @@ struct SettingsView: View {
 }
 
 @MainActor final class WidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let model = QuotaModel()
-    private let popover = NSPopover()
-    private var item: NSStatusItem?
-    private var timer: Timer?
+    private let store = QuotaStore()
+    private var statusItem: StatusItemController?
     private var settingsWindow: NSWindow?
     private var previewAppearance: AppearancePreference?
 
     private var activeAppearance: AppearancePreference {
-        previewAppearance ?? model.settings.appearance
+        previewAppearance ?? store.settings.appearance
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMainMenu()
-        applyAppearance(activeAppearance)
-        popover.behavior = .transient
         let hostingController = NSHostingController(rootView: QuotaView(
-            model: model,
+            model: store,
             openSettings: { [weak self] in self?.openSettings() },
             quit: { NSApp.terminate(nil) }
         ))
         hostingController.sizingOptions = .preferredContentSize
-        popover.contentViewController = hostingController
 
-        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = statusItem.button {
-            button.target = self
-            button.action = #selector(togglePopover)
+        let controller = StatusItemController(content: hostingController)
+        controller.onWillShow = { [weak self] in
+            guard let self else { return }
+            self.applyAppearance(self.activeAppearance)
+            self.store.popoverWillOpen()
         }
-        item = statusItem
-        model.onStatusUpdate = { [weak self] in self?.updateStatusItem() }
+        controller.onDidClose = { [weak self] in self?.store.popoverDidClose() }
+        statusItem = controller
+        applyAppearance(activeAppearance)
+
+        store.onChange = { [weak self] in self?.updateStatusItem() }
+        store.start()
         updateStatusItem()
+
         if CommandLine.arguments.contains("--settings") {
             showSettings()
         } else if !UserDefaults.standard.bool(forKey: "hasShownMenuBarPopover") {
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.showPopover()
-                if self.popover.isShown {
+                guard let self, let statusItem = self.statusItem else { return }
+                statusItem.show()
+                if statusItem.isShown {
                     UserDefaults.standard.set(true, forKey: "hasShownMenuBarPopover")
                 }
-            }
-        }
-
-        model.refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                if let self, self.popover.isShown { self.model.readT3Caches() }
             }
         }
     }
@@ -593,31 +524,20 @@ struct SettingsView: View {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if settingsWindow != nil {
             showSettings()
-        } else if !popover.isShown {
-            showPopover()
+        } else {
+            statusItem?.show()
         }
         return false
     }
 
-    @objc private func togglePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            showPopover()
-        }
-    }
-
     private func updateStatusItem() {
-        guard let button = item?.button else { return }
-        button.image = NSImage(systemSymbolName: model.statusSymbolName,
-                               accessibilityDescription: "t3quota")
-        button.toolTip = model.statusToolTip
+        statusItem?.update(symbolName: store.statusSymbolName, toolTip: store.statusToolTip)
     }
 
     private func applyAppearance(_ preference: AppearancePreference) {
         let appearance = preference.nsAppearance
         NSApp.appearance = appearance
-        popover.appearance = appearance
+        statusItem?.setAppearance(appearance)
         settingsWindow?.appearance = appearance
     }
 
@@ -647,13 +567,13 @@ struct SettingsView: View {
     }
 
     private func showSettings() {
-        popover.performClose(nil)
+        statusItem?.close()
         if let settingsWindow {
             presentSettingsWindow(settingsWindow)
             return
         }
 
-        let providerCount = T3Installation(settings: model.settings).providers.count
+        let providerCount = T3Installation(settings: store.settings).providers.count
         let initialHeight = min(724, 424 + CGFloat(providerCount) * 40)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 508, height: initialHeight),
@@ -666,19 +586,19 @@ struct SettingsView: View {
         window.isReleasedWhenClosed = false
         window.delegate = self
         let hosting = NSHostingController(rootView: SettingsView(
-            draft: model.settings,
+            draft: store.settings,
             onPreviewChange: { [weak self] appearance, monochromeAccent in
                 guard let self else { return }
                 self.previewAppearance = appearance
-                self.model.setAppearancePreview(monochromeAccent: monochromeAccent)
+                self.store.setAppearancePreview(monochromeAccent: monochromeAccent)
                 self.applyAppearance(appearance)
             },
             save: { [weak self, weak window] settings in
                 guard let self else { return }
                 self.previewAppearance = nil
-                self.model.clearAppearancePreview()
-                self.model.apply(settings)
-                self.applyAppearance(self.model.settings.appearance)
+                self.store.clearAppearancePreview()
+                self.store.apply(settings)
+                self.applyAppearance(self.store.settings.appearance)
                 window?.close()
             },
             cancel: { [weak window] in window?.close() }
@@ -702,17 +622,9 @@ struct SettingsView: View {
         guard (notification.object as? NSWindow) === settingsWindow else { return }
         settingsWindow = nil
         previewAppearance = nil
-        model.clearAppearancePreview()
-        applyAppearance(model.settings.appearance)
+        store.clearAppearancePreview()
+        applyAppearance(store.settings.appearance)
         NSApp.setActivationPolicy(.accessory)
-    }
-
-    private func showPopover() {
-        guard let button = item?.button, button.window != nil else { return }
-        applyAppearance(activeAppearance)
-        model.readT3Caches()
-        NSApp.activate()
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 }
 
@@ -736,25 +648,59 @@ struct SettingsView: View {
             settings.t3Home = home
         }
         let installation = T3Installation(settings: settings)
+        let context = ReaderContext(installation: installation)
         var unavailable = false
         for provider in installation.providers {
             guard !settings.hiddenProviders.contains(provider) else {
                 print("\(provider.rawValue): hidden")
                 continue
             }
+            // Same rule as the app: Gemini is always checked live; others follow the setting and pinned accounts.
+            let reader = LiveReaders.standard[provider]
+            let tryLive = reader != nil && (!provider.readsT3Cache
+                || (settings.checkProvidersDirectly && settings.instances[provider] == nil))
+            var liveProblem: String?
+            if tryLive, let reader {
+                switch runBlocking({ try await reader.fetch(context) }) {
+                case .success(let snapshot):
+                    let note = provider.readsT3Cache ? " (direct)" : ""
+                    print("\(provider.rawValue): \(describe(snapshot))\(note)")
+                    continue
+                case .failure(let error):
+                    liveProblem = message(for: error, fallback: "Direct check failed.")
+                }
+            }
+            guard provider.readsT3Cache else {
+                unavailable = true
+                print("\(provider.rawValue): \(liveProblem ?? "Quota data could not be read.")")
+                continue
+            }
             do {
-                let snapshot = try provider == .gemini
-                    ? geminiQuota(installation: installation)
-                    : installation.cachedQuota(for: provider)
-                let count = snapshot.limits.count
-                let unit = count == 1 ? "window" : "windows"
-                print("\(provider.rawValue): \(count) quota \(unit)")
+                let snapshot = try installation.cachedQuota(for: provider)
+                let note = liveProblem.map { " (T3 Code; direct check failed: \($0))" } ?? ""
+                print("\(provider.rawValue): \(describe(snapshot))\(note)")
             } catch {
                 unavailable = true
-                let message = (error as? LimitsUnavailable)?.errorDescription ?? "Quota data could not be read."
-                print("\(provider.rawValue): \(message)")
+                print("\(provider.rawValue): \(liveProblem ?? message(for: error, fallback: "Quota data could not be read."))")
             }
         }
         if unavailable { exit(EXIT_FAILURE) }
+    }
+
+    private static func describe(_ snapshot: Snapshot) -> String {
+        let count = snapshot.limits.count
+        return "\(count) quota \(count == 1 ? "window" : "windows")"
+    }
+
+    /// Runs async work to completion from the synchronous `--check` path. The readers never need the main thread.
+    private static func runBlocking<T: Sendable>(_ work: @escaping @Sendable () async throws -> T) -> Result<T, Error> {
+        let semaphore = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var result: Result<T, Error> = .failure(CancellationError())
+        Task.detached {
+            do { result = .success(try await work()) } catch { result = .failure(error) }
+            semaphore.signal()
+        }
+        semaphore.wait()
+        return result
     }
 }

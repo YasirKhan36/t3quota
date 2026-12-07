@@ -6,11 +6,11 @@ Check your [T3 Code](https://github.com/pingdotgg/t3code) quotas without leaving
 | :---: | :---: |
 | <img src="docs/t3quota.png" alt="t3quota macOS popover showing sample five-hour and weekly limits for Codex, Claude, and Gemini" width="320"> | <img src="docs/t3quota-windows.png" alt="t3quota Windows flyout showing sample five-hour and weekly limits for Codex, Claude, and Gemini" width="310"> |
 
-It covers **Codex**, **Claude**, **Gemini**, **Cursor**, **Grok**, **OpenCode**, and **Muse Code**, and gets everything from the state T3 already keeps in `~/.t3` (`%USERPROFILE%\.t3` on Windows). There's nothing to sign into, no API keys, and no background service.
+It covers **Codex**, **Claude**, **Gemini**, **Cursor**, **Grok**, **OpenCode**, and **Muse Code**, using the sign-ins you already have. It asks Claude, Codex, and Gemini directly for live numbers, and fills in the rest from what T3 keeps in `~/.t3` (`%USERPROFILE%\.t3` on Windows). There's nothing new to sign into, no API keys, and no background service. [How it works](docs/how-it-works.md) has the details.
 
 ## Install
 
-You'll need T3 Code with your providers signed in, on macOS 14+ or Windows 10/11.
+You'll need macOS 14+ or Windows 10/11, and either T3 Code or the provider tools themselves (Claude Code, the Codex CLI, or the Antigravity CLI) signed in.
 
 ### macOS
 

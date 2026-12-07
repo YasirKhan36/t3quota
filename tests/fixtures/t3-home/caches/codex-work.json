@@ -1,0 +1,24 @@
+{
+  "instanceId": "codex-work",
+  "driver": "codex",
+  "enabled": true,
+  "status": "ready",
+  "auth": {
+    "status": "authenticated",
+    "type": "chatgpt",
+    "label": "Fixture account"
+  },
+  "usageLimits": {
+    "checkedAt": "2026-12-07T02:05:00.000Z",
+    "windows": [
+      {
+        "id": "primary",
+        "kind": "session",
+        "label": "Session",
+        "usedPercent": 90,
+        "windowDurationMins": 300,
+        "resetsAt": "2026-12-07T04:00:00.000Z"
+      }
+    ]
+  }
+}
