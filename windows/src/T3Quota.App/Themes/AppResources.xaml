@@ -140,7 +140,8 @@
     </Style>
 
     <!-- Compact icon segment for the three-way view switcher in the flyout header; Tag holds the active bool -->
-    <Style x:Key="ViewModeSegmentStyle" TargetType="Button">
+    <!-- IsChecked is set from code (FlyoutWindow.SyncViewModeButtons), never toggled by a binding. -->
+    <Style x:Key="ViewModeSegmentStyle" TargetType="ToggleButton">
         <Setter Property="Width" Value="26" />
         <Setter Property="Height" Value="22" />
         <Setter Property="Padding" Value="0" />
@@ -151,7 +152,7 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ToggleButton">
                     <Border x:Name="Pill"
                             CornerRadius="5"
                             Background="Transparent"
@@ -159,19 +160,18 @@
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="True">
+                        <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SegmentedSelectedBrush}" />
                             <Setter Property="Opacity" Value="1.0" />
-                            <Setter Property="AutomationProperties.ItemStatus" Value="Selected" />
-                        </DataTrigger>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Value="False" />
-                                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
-                            </MultiDataTrigger.Conditions>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="False" />
+                                <Condition Property="IsMouseOver" Value="True" />
+                            </MultiTrigger.Conditions>
                             <Setter TargetName="Pill" Property="Background" Value="{DynamicResource IconHoverBrush}" />
                             <Setter Property="Opacity" Value="1.0" />
-                        </MultiDataTrigger>
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

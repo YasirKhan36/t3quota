@@ -79,6 +79,8 @@ internal static class ScreenshotCapture
                 readers: new Dictionary<Provider, ILiveReader>(),
                 initialSettings: settings);
             using var model = new QuotaViewModel(quotaStore, themeManager);
+            // Rebuild on theme switches like the running app does, so provider colors follow the theme.
+            themeManager.ThemeChanged += model.OnThemeUpdated;
             var sampleStatuses = new Dictionary<Provider, ProviderStatus>();
             foreach (var (provider, snapshot) in sampleSnapshots)
                 sampleStatuses[provider] = new ProviderStatus(snapshot, QuotaSource.Live, null, false);
@@ -213,7 +215,17 @@ internal static class ScreenshotCapture
         {
             var bg = window.Background ?? Brushes.Transparent;
             dc.DrawRectangle(bg, null, new Rect(0, 0, width, height));
-            dc.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, width, height));
+            // Draw the content 1:1 from its layout box. A default VisualBrush stretches the content's drawn
+            // bounds to fill the rectangle, which blurs and misplaces a capture taken mid-relayout.
+            var brush = new VisualBrush(content)
+            {
+                Stretch = Stretch.None,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, width, height)
+            };
+            dc.DrawRectangle(brush, null, new Rect(0, 0, width, height));
         }
 
         rtb.Render(visual);

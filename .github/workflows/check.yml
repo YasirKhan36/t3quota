@@ -76,8 +76,10 @@ jobs:
       - name: Capture Windows UI screenshots
         shell: pwsh
         run: |
-          & "$PWD/.build/windows/win-x64/t3quota.exe" --capture-screenshots "$PWD/.build/windows/screenshots"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # t3quota.exe is a GUI app, so `&` would return before the captures finish. Wait for it.
+          $errorLog = "$env:RUNNER_TEMP/capture-errors.txt"
+          $capture = Start-Process -FilePath "$PWD/.build/windows/win-x64/t3quota.exe" -ArgumentList @("--capture-screenshots", "`"$PWD/.build/windows/screenshots`"") -RedirectStandardError $errorLog -Wait -PassThru
+          if ($capture.ExitCode -ne 0) { Get-Content $errorLog -ErrorAction SilentlyContinue; exit $capture.ExitCode }
           Get-ChildItem "$PWD/.build/windows/screenshots"
       - name: Upload Windows UI screenshots
         uses: actions/upload-artifact@v7
