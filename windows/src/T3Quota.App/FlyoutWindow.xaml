@@ -330,7 +330,7 @@
         </DataTemplate>
 
         <!-- Dashboard: one horizontal row per provider separated by hairline dividers, with uniform
-             ring-gauge tiles right-aligned (88×88 for 1–2 limits, 71×80 when any provider has 3+). -->
+             ring-gauge tiles right-aligned (88×88 for 1–2 limits, 73×80 when any provider has 3+). -->
         <DataTemplate x:Key="DashboardTileTemplate">
             <UserControl Focusable="False"
                          Margin="{Binding TileMargin}"
@@ -430,7 +430,7 @@
                                    Foreground="{DynamicResource SecondaryTextBrush}"
                                    TextTrimming="CharacterEllipsis"
                                    HorizontalAlignment="Center"
-                                   Margin="4,1,4,0" />
+                                   Margin="2,1,2,0" />
                     </StackPanel>
                 </Border>
             </UserControl>

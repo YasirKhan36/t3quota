@@ -95,13 +95,21 @@ private func testResetAndAgeLabels() {
     check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-3 * 3600), at: now) == "3h", "short hours")
     check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-48 * 3600), at: now) == "2d", "short days")
     check(past.shortResetLabel(at: now) == "Reset", "past short reset")
-    check(future.shortResetLabel(at: now) == "Resets in 2h", "hours short reset")
-    check(Limit(id: "m", label: "5-hour limit", remaining: 50, resets: now.addingTimeInterval(35 * 60)).shortResetLabel(at: now) == "Resets in 35m", "minutes short reset")
-    check(Limit(id: "d", label: "Weekly", remaining: 50, resets: now.addingTimeInterval(72 * 3600)).shortResetLabel(at: now) == "Resets in 3d", "days short reset")
-    check(Limit(id: "r", label: "Weekly", remaining: 50, resets: now.addingTimeInterval(4 * 86400 - 60)).shortResetLabel(at: now) == "Resets in 4d", "days round to the nearest day")
-    check(Limit(id: "r", label: "5-hour limit", remaining: 50, resets: now.addingTimeInterval(100 * 60)).shortResetLabel(at: now) == "Resets in 2h", "hours round to the nearest hour")
-    check(Limit(id: "r", label: "5-hour limit", remaining: 50, resets: now.addingTimeInterval(3590)).shortResetLabel(at: now) == "Resets in 1h", "59.8 minutes reads as an hour")
-    check(Limit(id: "r", label: "Weekly", remaining: 50, resets: now.addingTimeInterval(23.8 * 3600)).shortResetLabel(at: now) == "Resets in 1d", "23.8 hours reads as a day")
+    let countdowns: [(TimeInterval, String)] = [
+        (35 * 60, "Resets in 35m"),
+        (3590, "Resets in 59m"),
+        (2 * 3600, "Resets in 2h"),
+        (100 * 60, "Resets in 1h 40m"),
+        (3 * 3600 + 15 * 60, "Resets in 3h 15m"),
+        (23.8 * 3600, "Resets in 23h 48m"),
+        (72 * 3600, "Resets in 3d"),
+        (4 * 86400 - 60, "Resets in 3d 23h"),
+        (30, "Resets in 1m"),
+    ]
+    for (seconds, expected) in countdowns {
+        let limit = Limit(id: "w", label: "Weekly", remaining: 50, resets: now.addingTimeInterval(seconds))
+        check(limit.shortResetLabel(at: now) == expected, "short reset after \(seconds) seconds is \(expected)")
+    }
     check(Limit(id: "n", label: "Pro", remaining: 100, resets: nil).shortResetLabel(at: now) == "Reset unknown", "missing reset shows unknown short label")
     check(Limit(id: "n", label: "Pro", remaining: 100, resets: nil).resetLabel(at: now) == "Reset time unavailable", "missing reset shows unavailable full label")
     let snapshot = Snapshot(checked: now.addingTimeInterval(-16 * 60), limits: [future])

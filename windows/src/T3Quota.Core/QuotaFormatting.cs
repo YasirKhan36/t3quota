@@ -69,18 +69,26 @@ public static class QuotaFormatting
         return $"Resets {localReset.ToString("MMM d", effectiveCulture)} at {time}";
     }
 
-    /// <summary>Compact countdown for dashboard tiles ("Resets in 4h", "Resets in 3d", "Reset", or "Reset unknown").
-    /// Rounds to the nearest unit, so 3 days 23 hours reads "4d" rather than "3d".</summary>
+    /// <summary>A dashboard countdown in whole minutes, hours and minutes, or days and hours.
+    /// Rounds down, omits a zero trailing unit, and shows at least one minute until the reset.</summary>
     public static string FormatShortResetLabel(Limit limit, DateTimeOffset now)
     {
         if (!limit.Resets.HasValue) return "Reset unknown";
         var seconds = (limit.Resets.Value - now).TotalSeconds;
         if (seconds <= 0) return "Reset";
-        var minutes = (int)Math.Round(seconds / 60, MidpointRounding.AwayFromZero);
-        if (minutes < 60) return $"Resets in {Math.Max(1, minutes)}m";
-        var hours = (int)Math.Round(seconds / 3600, MidpointRounding.AwayFromZero);
-        if (hours < 24) return $"Resets in {hours}h";
-        return $"Resets in {(int)Math.Round(seconds / 86400, MidpointRounding.AwayFromZero)}d";
+        var totalMinutes = Math.Max(1, (long)Math.Floor(seconds / 60));
+        if (totalMinutes < 60) return $"Resets in {totalMinutes}m";
+
+        var totalHours = totalMinutes / 60;
+        if (totalHours < 24)
+        {
+            var minutes = totalMinutes % 60;
+            return minutes == 0 ? $"Resets in {totalHours}h" : $"Resets in {totalHours}h {minutes}m";
+        }
+
+        var days = totalHours / 24;
+        var hours = totalHours % 24;
+        return hours == 0 ? $"Resets in {days}d" : $"Resets in {days}d {hours}h";
     }
 
     /// <summary>"Checked just now", "Checked 7 min ago", "Checked 3 hr ago", then the clock time.</summary>

@@ -120,6 +120,26 @@ internal static class ScreenshotCapture
             quotaStore.SetViewMode(QuotaViewMode.Compact);
             await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-compact-dark.png"));
+
+            var denseNow = DateTimeOffset.Now;
+            var denseSnapshot = new Snapshot(
+                denseNow.AddMinutes(-2),
+                new[]
+                {
+                    new Limit("mo", "Monthly", 63, denseNow.AddDays(4).AddMinutes(-1)),
+                    new Limit("5h", "5-hour limit", 22, denseNow.AddHours(12).AddMinutes(59).AddSeconds(30)),
+                    new Limit("wk", "Weekly (Opus)", 76, denseNow.AddHours(23).AddMinutes(48).AddSeconds(30))
+                });
+            model.LoadSampleStatusesForPreview(
+                new[] { Provider.Muse },
+                new Dictionary<Provider, ProviderStatus>
+                {
+                    [Provider.Muse] = new ProviderStatus(denseSnapshot, QuotaSource.T3Cache, null, false)
+                });
+            quotaStore.SetViewMode(QuotaViewMode.Dashboard);
+            await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-dense-dark.png"));
+
             quotaStore.SetViewMode(QuotaViewMode.Cards);
             flyout.Close();
 

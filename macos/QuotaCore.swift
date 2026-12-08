@@ -56,17 +56,24 @@ struct Limit: Identifiable, Equatable {
         return "Resets \(resets.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
     }
 
-    /// A compact countdown for dashboard tiles ("Resets in 4h", "Resets in 3d", "Reset", or "Reset unknown").
-    /// Rounds to the nearest unit, so 3 days 23 hours reads "4d" rather than "3d".
+    /// A dashboard countdown in whole minutes, hours and minutes, or days and hours.
+    /// Rounds down, omits a zero trailing unit, and shows at least one minute until the reset.
     func shortResetLabel(at now: Date) -> String {
         guard let resets else { return "Reset unknown" }
         let seconds = resets.timeIntervalSince(now)
         if seconds <= 0 { return "Reset" }
-        let minutes = Int((seconds / 60).rounded())
-        if minutes < 60 { return "Resets in \(max(1, minutes))m" }
-        let hours = Int((seconds / 3600).rounded())
-        if hours < 24 { return "Resets in \(hours)h" }
-        return "Resets in \(Int((seconds / 86400).rounded()))d"
+        let totalMinutes = max(1, Int(floor(seconds / 60)))
+        if totalMinutes < 60 { return "Resets in \(totalMinutes)m" }
+
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 {
+            let minutes = totalMinutes % 60
+            return minutes == 0 ? "Resets in \(totalHours)h" : "Resets in \(totalHours)h \(minutes)m"
+        }
+
+        let days = totalHours / 24
+        let hours = totalHours % 24
+        return hours == 0 ? "Resets in \(days)d" : "Resets in \(days)d \(hours)h"
     }
 }
 

@@ -124,7 +124,7 @@ public sealed class ProviderCardItem
 }
 
 /// <summary>One horizontal provider row of the dashboard: identity and per-provider freshness on the left,
-/// uniform ring-gauge tiles (88×88, or 71×80 when any provider has three or more limits) aligned on the right.</summary>
+/// uniform ring-gauge tiles (88×88, or 73×80 when any provider has three or more limits) aligned on the right.</summary>
 public sealed class DashboardRowItem
 {
     public string Name { get; init; } = string.Empty;
@@ -334,13 +334,13 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
         CompactRows.Clear();
         DashboardRows.Clear();
         var denseDashboard = providers.Any(p => statuses.TryGetValue(p, out var s) && s.Snapshot?.Limits.Count >= 3);
-        var tileWidth = denseDashboard ? 71.0 : 88.0;
+        var tileWidth = denseDashboard ? 73.0 : 88.0;
         var tileHeight = denseDashboard ? 80.0 : 88.0;
         var ringDiameter = denseDashboard ? 44.0 : 48.0;
         var ringStroke = denseDashboard ? 3.25 : 3.5;
-        var tileGap = denseDashboard ? 5.0 : 8.0;
+        var tileGap = denseDashboard ? 4.0 : 8.0;
         var labelFontSize = denseDashboard ? 9.5 : 10.5;
-        var resetFontSize = denseDashboard ? 8.0 : 8.5;
+        var resetFontSize = denseDashboard ? 7.5 : 8.5;
         for (var index = 0; index < providers.Count; index++)
         {
             var provider = providers[index];

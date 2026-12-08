@@ -362,12 +362,14 @@ public sealed class QuotaCoreTests : IDisposable
         Assert.Equal("Reset unknown", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Pro", 100, null), now));
         Assert.Equal("Reset", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Session", 10, now.AddMinutes(-5)), now));
         Assert.Equal("Resets in 35m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(35)), now));
+        Assert.Equal("Resets in 59m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddSeconds(3590)), now));
         Assert.Equal("Resets in 2h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddHours(2)), now));
+        Assert.Equal("Resets in 1h 40m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(100)), now));
+        Assert.Equal("Resets in 3h 15m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(195)), now));
+        Assert.Equal("Resets in 23h 48m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddHours(23.8)), now));
         Assert.Equal("Resets in 3d", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddHours(72)), now));
-        Assert.Equal("Resets in 4d", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddDays(4).AddMinutes(-1)), now));
-        Assert.Equal("Resets in 2h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(100)), now));
-        Assert.Equal("Resets in 1h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddSeconds(3590)), now));
-        Assert.Equal("Resets in 1d", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddHours(23.8)), now));
+        Assert.Equal("Resets in 3d 23h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddDays(4).AddMinutes(-1)), now));
+        Assert.Equal("Resets in 1m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddSeconds(30)), now));
     }
 
     [Fact]

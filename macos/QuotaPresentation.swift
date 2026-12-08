@@ -438,7 +438,7 @@ private struct QuotaCompactRow: View {
 }
 
 /// Tile geometry for the dashboard. Uses roomy 88×88 squares by default (1–2 limits per provider)
-/// and steps down uniformly to 71×80 tiles when any visible provider has three or more limits so
+/// and steps down uniformly to 73×80 tiles when any visible provider has three or more limits so
 /// every tile shows its reset time clearly beside the longest provider names without truncation.
 private struct DashboardTileMetrics {
     let width: CGFloat
@@ -450,7 +450,7 @@ private struct DashboardTileMetrics {
     let resetFontSize: CGFloat
 
     static let standard = Self(width: 88, height: 88, ringDiameter: 48, ringStroke: 3.5, tileSpacing: 8, labelFontSize: 10.5, resetFontSize: 8.5)
-    static let dense = Self(width: 71, height: 80, ringDiameter: 44, ringStroke: 3.25, tileSpacing: 5, labelFontSize: 9.5, resetFontSize: 8)
+    static let dense = Self(width: 73, height: 80, ringDiameter: 44, ringStroke: 3.25, tileSpacing: 4, labelFontSize: 9.5, resetFontSize: 7.5)
 }
 
 /// The dashboard: one horizontal strip per provider, separated by hairline dividers, with uniform
@@ -687,8 +687,9 @@ private struct QuotaDashboardTile: View {
                 .font(.system(size: metrics.resetFontSize, weight: .regular))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.9)
                 .truncationMode(.tail)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 2)
                 .padding(.top, 1)
         }
         .frame(width: metrics.width, height: metrics.height)
