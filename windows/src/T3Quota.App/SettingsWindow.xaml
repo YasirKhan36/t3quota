@@ -182,6 +182,70 @@
                     </Grid>
                 </Border>
 
+                <!-- Updates -->
+                <TextBlock Text="Updates"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="2,0,0,6" />
+                <Border CornerRadius="10"
+                        Background="{DynamicResource CardFillBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1"
+                        Margin="0,0,0,16">
+                    <StackPanel>
+                        <Grid Margin="14,11">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock x:Name="VersionTextBlock"
+                                           Text="t3quota"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock x:Name="UpdateStatusTextBlock"
+                                           Text="Verified updates from GitHub Releases"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button x:Name="CheckForUpdatesButton"
+                                    Grid.Column="1"
+                                    Content="Check for Updates..."
+                                    Style="{StaticResource SubtleButtonStyle}"
+                                    VerticalAlignment="Center"
+                                    Click="OnCheckForUpdatesClick" />
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="14,0,0,0" />
+
+                        <Grid Margin="14,11">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Check for updates automatically"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock Text="Look for new verified releases in the background; installation always asks first."
+                                           FontSize="11.5"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource SecondaryTextBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="AutoUpdateCheckBox"
+                                      Grid.Column="1"
+                                      Style="{StaticResource ToggleSwitchStyle}"
+                                      AutomationProperties.Name="Check for updates automatically"
+                                      Checked="OnAutoUpdateChanged"
+                                      Unchecked="OnAutoUpdateChanged" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
                 <!-- T3 Code -->
                 <TextBlock Text="T3 Code"
                            FontSize="11.5"

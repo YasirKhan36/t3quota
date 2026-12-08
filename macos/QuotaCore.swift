@@ -20,6 +20,12 @@ struct Limit: Identifiable, Equatable {
         hasReset(at: now) ? 100 : remaining
     }
 
+    /// Concise window name for dashboard tiles: "5-hour", "Weekly", or "Opus" (from "Weekly (Opus)").
+    var name: String {
+        if let qualifier = parentheticalQualifier { return qualifier }
+        return label.hasSuffix(" limit") ? String(label.dropLast(" limit".count)) : label
+    }
+
     /// A two-to-four character label for the compact view: "5h", "Wk", "Opus".
     var shortLabel: String {
         switch label {
@@ -28,21 +34,39 @@ struct Limit: Identifiable, Equatable {
         case "Monthly": return "Mo"
         case "Session": return "Sess"
         default:
-            if let open = label.firstIndex(of: "("), let close = label.lastIndex(of: ")"), open < close {
-                return String(label[label.index(after: open)..<close])
-            }
+            if let qualifier = parentheticalQualifier { return qualifier }
             if label.hasSuffix("-hour limit") { return label.replacingOccurrences(of: "-hour limit", with: "h") }
             if label.hasSuffix("-day limit") { return label.replacingOccurrences(of: "-day limit", with: "d") }
             return String(label.prefix(4))
         }
     }
 
+    private var parentheticalQualifier: String? {
+        guard let open = label.firstIndex(of: "("),
+              let close = label.lastIndex(of: ")"),
+              open < close else { return nil }
+        return nonEmpty(String(label[label.index(after: open)..<close]))
+    }
+
     func resetLabel(at now: Date, calendar: Calendar = .current) -> String {
-        guard let resets else { return remaining >= 100 ? "Full quota available" : "Reset time unavailable" }
+        guard let resets else { return "Reset time unavailable" }
         let time = resets.formatted(date: .omitted, time: .shortened)
         if resets <= now { return "Reset at \(time) · waiting for new numbers" }
         if calendar.isDate(resets, inSameDayAs: now) { return "Resets at \(time)" }
         return "Resets \(resets.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
+    }
+
+    /// A compact countdown for dashboard tiles ("Resets in 4h", "Resets in 3d", "Reset", or "Reset unknown").
+    /// Rounds to the nearest unit, so 3 days 23 hours reads "4d" rather than "3d".
+    func shortResetLabel(at now: Date) -> String {
+        guard let resets else { return "Reset unknown" }
+        let seconds = resets.timeIntervalSince(now)
+        if seconds <= 0 { return "Reset" }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes < 60 { return "Resets in \(max(1, minutes))m" }
+        let hours = Int((seconds / 3600).rounded())
+        if hours < 24 { return "Resets in \(hours)h" }
+        return "Resets in \(Int((seconds / 86400).rounded()))d"
     }
 }
 
@@ -75,6 +99,15 @@ enum Staleness {
             let style: Date.FormatStyle.DateStyle = calendar.isDate(checked, inSameDayAs: now) ? .omitted : .abbreviated
             return "Checked \(checked.formatted(date: style, time: .shortened))"
         }
+    }
+
+    /// Quiet per-provider age for the dashboard: omitted under a minute so fresh providers stay uncluttered.
+    static func shortAgeLabel(since checked: Date, at now: Date) -> String? {
+        let seconds = max(0, now.timeIntervalSince(checked))
+        if seconds < 60 { return nil }
+        if seconds < 3600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86400 { return "\(Int(seconds / 3600))h" }
+        return "\(Int(seconds / 86400))d"
     }
 }
 
@@ -364,10 +397,10 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 enum QuotaViewMode: String, CaseIterable {
     /// A card per provider with a bar, percent, and reset time for each window.
     case cards
-    /// One line per provider with up to three windows inline.
-    case compact
     /// A square tile per window with the percent inside a ring gauge.
     case dashboard
+    /// One line per provider with up to three windows inline.
+    case compact
 }
 
 struct WidgetSettings: Equatable {

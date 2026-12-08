@@ -16,6 +16,7 @@ internal partial class FlyoutWindow : Window
     private readonly ThemeManager _themeManager;
     private readonly Action _openSettings;
     private readonly Action _quit;
+    private readonly Action? _checkForUpdates;
     private readonly bool _dismissOnDeactivate;
 
     private NativeMethods.POINT? _lastAnchor;
@@ -28,13 +29,15 @@ internal partial class FlyoutWindow : Window
         ThemeManager themeManager,
         Action openSettings,
         Action quit,
-        bool dismissOnDeactivate = true)
+        bool dismissOnDeactivate = true,
+        Action? checkForUpdates = null)
     {
         InitializeComponent();
         _model = model;
         _themeManager = themeManager;
         _openSettings = openSettings;
         _quit = quit;
+        _checkForUpdates = checkForUpdates;
         _dismissOnDeactivate = dismissOnDeactivate;
         DataContext = _model;
 
@@ -141,18 +144,24 @@ internal partial class FlyoutWindow : Window
         _model.Refresh();
     }
 
-    private void OnCompactClick(object sender, RoutedEventArgs e)
+    private void OnCardsClick(object sender, RoutedEventArgs e)
     {
-        _model.ToggleViewMode(QuotaViewMode.Compact);
+        _model.SetViewMode(QuotaViewMode.Cards);
     }
 
     private void OnDashboardClick(object sender, RoutedEventArgs e)
     {
-        _model.ToggleViewMode(QuotaViewMode.Dashboard);
+        _model.SetViewMode(QuotaViewMode.Dashboard);
+    }
+
+    private void OnCompactClick(object sender, RoutedEventArgs e)
+    {
+        _model.SetViewMode(QuotaViewMode.Compact);
     }
 
     private void OnOptionsClick(object sender, RoutedEventArgs e)
     {
+        OptionsMenu.DataContext = _model;
         OptionsMenu.PlacementTarget = OptionsButton;
         OptionsMenu.Placement = PlacementMode.Bottom;
         OptionsMenu.IsOpen = true;
@@ -162,6 +171,12 @@ internal partial class FlyoutWindow : Window
     {
         Dismiss();
         _openSettings();
+    }
+
+    private void OnCheckForUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _checkForUpdates?.Invoke();
     }
 
     private void OnQuitClick(object sender, RoutedEventArgs e)

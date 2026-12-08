@@ -35,20 +35,86 @@ jobs:
           bash macos/test.sh
           bash macos/build.sh "$PWD/.build/t3quota.app"
           python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
-      - name: Package universal DMG and ZIP
+      - name: Package universal DMG, ZIP, and signed Sparkle appcast
         env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           TAG_NAME: ${{ github.ref_name }}
+          SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           mkdir -p dist
-          bash macos/build.sh --universal "$PWD/dist/t3quota.app"
-          bash macos/install.sh --dmg "$PWD/dist/t3quota-${TAG_NAME}-macos-universal.dmg"
-          ditto -c -k --sequesterRsrc --keepParent "$PWD/dist/t3quota.app" "$PWD/dist/t3quota-${TAG_NAME}-macos-universal.zip"
+          zip_path="$PWD/dist/t3quota-${TAG_NAME}-macos-universal.zip"
+          dmg_path="$PWD/dist/t3quota-${TAG_NAME}-macos-universal.dmg"
+          if [[ (-n "$SPARKLE_PUBLIC_KEY" && -z "$SPARKLE_PRIVATE_KEY") || (-z "$SPARKLE_PUBLIC_KEY" && -n "$SPARKLE_PRIVATE_KEY") ]]; then
+            echo "::error::Both SPARKLE_PUBLIC_KEY and SPARKLE_PRIVATE_KEY must be configured together."
+            exit 1
+          fi
+
+          # Inspect prior distinct stable releases via authenticated API so transient errors fail loudly
+          # and rerunning the current tag compares against the preceding stable release rather than itself.
+          prev_appcast_url="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" --jq '
+            [.[] | select((.draft or .prerelease or .tag_name == $ENV.TAG_NAME) | not)
+                 | .assets[] | select(.name == "appcast.xml") | .browser_download_url]
+            | first // empty')"
+
+          if [[ -n "$prev_appcast_url" && -z "$SPARKLE_PUBLIC_KEY" ]]; then
+            echo "::error::Previous stable release shipped appcast.xml ($prev_appcast_url); refusing to publish without SPARKLE_PUBLIC_KEY and SPARKLE_PRIVATE_KEY."
+            exit 1
+          fi
+
+          if [[ -n "$SPARKLE_PUBLIC_KEY" && -n "$SPARKLE_PRIVATE_KEY" ]]; then
+            sparkle_dir="$(bash macos/package/fetch-sparkle.sh)"
+            work_dir="$(mktemp -d)"
+            trap 'rm -rf "$work_dir"' EXIT
+            key_file="$work_dir/sparkle.key"
+            (umask 077 && printf '%s' "$SPARKLE_PRIVATE_KEY" > "$key_file")
+            T3QUOTA_UPDATE_FEED_URL="https://github.com/YasirKhan36/t3quota/releases/latest/download/appcast.xml" \
+              T3QUOTA_SPARKLE_PUBLIC_KEY="$SPARKLE_PUBLIC_KEY" \
+              bash macos/build.sh --sparkle --universal "$PWD/dist/t3quota.app"
+
+            if [[ -n "$prev_appcast_url" ]]; then
+              prev_appcast="$work_dir/prev-appcast.xml"
+              curl -fsSL "$prev_appcast_url" -o "$prev_appcast"
+              # Verify the prior feed with the candidate key so key rotation cannot silently strand existing installs.
+              "$sparkle_dir/bin/sign_update" --ed-key-file "$key_file" --verify "$prev_appcast"
+              python3 - "$prev_appcast" "$PWD/dist/t3quota.app/Contents/Info.plist" <<'PY_BUILD_CHECK'
+          import plistlib, sys, xml.etree.ElementTree as ET
+          ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+          prev_root = ET.parse(sys.argv[1]).getroot()
+          prev_versions = [int(el.text) for el in prev_root.findall(f".//{ns}version") if el.text and el.text.isdigit()]
+          prev_max = max(prev_versions, default=0)
+          with open(sys.argv[2], "rb") as f:
+              info = plistlib.load(f)
+          curr = int(info["CFBundleVersion"])
+          if curr <= prev_max:
+              sys.exit(f"CFBundleVersion ({curr}) must be greater than previous stable appcast sparkle:version ({prev_max})")
+          PY_BUILD_CHECK
+            fi
+
+            bash macos/install.sh --dmg "$dmg_path" --from "$PWD/dist/t3quota.app"
+            ditto -c -k --sequesterRsrc --keepParent "$PWD/dist/t3quota.app" "$zip_path"
+            python3 macos/package/appcast.py \
+              --sparkle-dir "$sparkle_dir" \
+              --info "$PWD/dist/t3quota.app/Contents/Info.plist" \
+              --zip "$zip_path" \
+              --output "$PWD/dist/appcast.xml" \
+              --public-key "$SPARKLE_PUBLIC_KEY" \
+              --tag "$TAG_NAME" \
+              --key-file "$key_file"
+          else
+            echo "::notice::SPARKLE_PUBLIC_KEY / SPARKLE_PRIVATE_KEY secrets not set; building macOS release without embedded Sparkle appcast."
+            bash macos/build.sh --universal "$PWD/dist/t3quota.app"
+            bash macos/install.sh --dmg "$dmg_path" --from "$PWD/dist/t3quota.app"
+            ditto -c -k --sequesterRsrc --keepParent "$PWD/dist/t3quota.app" "$zip_path"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: |
             dist/*.dmg
             dist/*.zip
+            dist/appcast.xml
 
   build-windows:
     runs-on: windows-latest
@@ -67,14 +133,16 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          pwsh -File windows/build.ps1 -Runtime win-x64 -OutputDir "$PWD/.build/windows/win-x64" -ZipPath "$PWD/dist/t3quota-$($env:TAG_NAME)-windows-x64.zip"
+          $infoVersion = if ($env:TAG_NAME -match '^v(.+)$') { $Matches[1] } else { "" }
+          pwsh -File windows/build.ps1 -Runtime win-x64 -InformationalVersion $infoVersion -OutputDir "$PWD/.build/windows/win-x64" -ZipPath "$PWD/dist/t3quota-$($env:TAG_NAME)-windows-x64.zip"
           python windows/tests/smoke.py ".build/windows/win-x64/t3quota.exe"
       - name: Package Windows arm64
         shell: pwsh
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          pwsh -File windows/build.ps1 -Runtime win-arm64 -OutputDir "$PWD/.build/windows/win-arm64" -ZipPath "$PWD/dist/t3quota-$($env:TAG_NAME)-windows-arm64.zip"
+          $infoVersion = if ($env:TAG_NAME -match '^v(.+)$') { $Matches[1] } else { "" }
+          pwsh -File windows/build.ps1 -Runtime win-arm64 -InformationalVersion $infoVersion -OutputDir "$PWD/.build/windows/win-arm64" -ZipPath "$PWD/dist/t3quota-$($env:TAG_NAME)-windows-arm64.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
@@ -104,10 +172,15 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
+          manifest_flags=()
+          if [ -f dist/appcast.xml ]; then
+            manifest_flags+=(--auto-updates)
+          fi
           python3 scripts/update-package-manifests.py \
             --version "$TAG_NAME" \
             --checksums dist/SHA256SUMS.txt \
-            --winget-dir dist/winget
+            --winget-dir dist/winget \
+            ${manifest_flags[@]+"${manifest_flags[@]}"}
       - name: Classify release
         id: release_kind
         env:
@@ -125,6 +198,9 @@ jobs:
           PRERELEASE: ${{ steps.release_kind.outputs.prerelease }}
         run: |
           assets=(dist/*.dmg dist/*.zip dist/SHA256SUMS.txt)
+          if [ -f dist/appcast.xml ]; then
+            assets+=(dist/appcast.xml)
+          fi
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "${assets[@]}" --clobber
           else

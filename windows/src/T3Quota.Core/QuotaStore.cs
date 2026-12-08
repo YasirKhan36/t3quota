@@ -221,14 +221,14 @@ public sealed class QuotaStore : IDisposable
         return true;
     }
 
-    /// <summary>Shows <paramref name="mode"/>, or the detailed cards if it is already showing. Saved immediately.</summary>
-    public void ToggleViewMode(QuotaViewMode mode)
+    /// <summary>Switches the flyout's layout. Saved immediately.</summary>
+    public void SetViewMode(QuotaViewMode mode)
     {
         lock (_gate)
         {
-            var next = _settings.ViewMode == mode ? QuotaViewMode.Cards : mode;
+            if (_settings.ViewMode == mode) return;
             _settings = _settings.Clone();
-            _settings.ViewMode = next;
+            _settings.ViewMode = mode;
             _settingsStore.Save(_settings);
         }
         RaiseChanged();

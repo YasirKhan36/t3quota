@@ -137,10 +137,10 @@ public enum QuotaViewMode
 {
     /// <summary>A card per provider with a bar, percent, and reset time for each window.</summary>
     Cards,
-    /// <summary>One line per provider with up to three windows inline.</summary>
-    Compact,
     /// <summary>A square tile per window with the percent inside a ring gauge.</summary>
-    Dashboard
+    Dashboard,
+    /// <summary>One line per provider with up to three windows inline.</summary>
+    Compact
 }
 
 public static class QuotaViewModeExtensions
@@ -195,6 +195,9 @@ public sealed record Limit(
     public string ResetLabel(DateTimeOffset? now = null) =>
         QuotaFormatting.FormatResetLabel(this, now ?? DateTimeOffset.Now);
 
+    /// <summary>Concise window name for dashboard tiles: "5-hour", "Weekly", or "Opus" (from "Weekly (Opus)").</summary>
+    public string Name => ParentheticalQualifier ?? (Label.EndsWith(" limit", StringComparison.Ordinal) ? Label[..^" limit".Length] : Label);
+
     /// <summary>A two-to-four character label for the compact view: "5h", "Wk", "Opus".</summary>
     public string ShortLabel
     {
@@ -207,12 +210,22 @@ public sealed record Limit(
                 case "Monthly": return "Mo";
                 case "Session": return "Sess";
             }
-            var open = Label.IndexOf('(');
-            var close = Label.LastIndexOf(')');
-            if (open >= 0 && close > open) return Label[(open + 1)..close];
+            if (ParentheticalQualifier is { } qualifier) return qualifier;
             if (Label.EndsWith("-hour limit", StringComparison.Ordinal)) return Label.Replace("-hour limit", "h", StringComparison.Ordinal);
             if (Label.EndsWith("-day limit", StringComparison.Ordinal)) return Label.Replace("-day limit", "d", StringComparison.Ordinal);
             return Label.Length <= 4 ? Label : Label[..4];
+        }
+    }
+
+    private string? ParentheticalQualifier
+    {
+        get
+        {
+            var open = Label.IndexOf('(');
+            var close = Label.LastIndexOf(')');
+            if (open < 0 || close <= open) return null;
+            var inside = Label[(open + 1)..close].Trim();
+            return inside.Length == 0 ? null : inside;
         }
     }
 }
@@ -255,6 +268,13 @@ public static class QuotaSourceExtensions
         QuotaSource.Live => "Checked with the provider directly",
         _ => "Read from T3 Code"
     };
+
+    /// <summary>Concise source label for tooltips where "Checked ..." is already shown.</summary>
+    public static string ShortName(this QuotaSource source) => source switch
+    {
+        QuotaSource.Live => "Direct",
+        _ => "T3 Code"
+    };
 }
 
 public sealed class LimitsUnavailableException(string message) : Exception(message);
@@ -268,6 +288,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
     public bool MonochromeAccent { get; set; }
     /// <summary>Ask providers for quota directly (Claude Code's sign-in, the Codex CLI) instead of only reading T3's cache.</summary>
     public bool CheckProvidersDirectly { get; set; } = true;
+    public bool CheckForUpdatesAutomatically { get; set; } = true;
     public QuotaViewMode ViewMode { get; set; } = QuotaViewMode.Cards;
 
     public WidgetSettings Clone() => new()
@@ -278,6 +299,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
         Appearance = Appearance,
         MonochromeAccent = MonochromeAccent,
         CheckProvidersDirectly = CheckProvidersDirectly,
+        CheckForUpdatesAutomatically = CheckForUpdatesAutomatically,
         ViewMode = ViewMode
     };
 
@@ -304,6 +326,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
             && Appearance == other.Appearance
             && MonochromeAccent == other.MonochromeAccent
             && CheckProvidersDirectly == other.CheckProvidersDirectly
+            && CheckForUpdatesAutomatically == other.CheckForUpdatesAutomatically
             && ViewMode == other.ViewMode;
     }
 
@@ -316,6 +339,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
         hash.Add(Appearance);
         hash.Add(MonochromeAccent);
         hash.Add(CheckProvidersDirectly);
+        hash.Add(CheckForUpdatesAutomatically);
         hash.Add(ViewMode);
         foreach (var kv in Instances.OrderBy(k => k.Key))
         {

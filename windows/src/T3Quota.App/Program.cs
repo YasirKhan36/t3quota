@@ -21,6 +21,11 @@ internal static class Program
             return RunCheckCli(args);
         }
 
+        if (args.Contains("--apply-update", StringComparer.Ordinal))
+        {
+            return UpdateController.ApplyStagedUpdate(args);
+        }
+
         var screenshotDir = GetArgumentValue(args, "--capture-screenshots");
         if (screenshotDir is not null)
         {
@@ -36,7 +41,8 @@ internal static class Program
             return 0;
         }
 
-        var app = new QuotaApp(openSettings);
+        var cleanupDir = GetArgumentValue(args, "--cleanup-update");
+        var app = new QuotaApp(openSettings, cleanupStageDir: cleanupDir);
         return app.Run();
     }
 

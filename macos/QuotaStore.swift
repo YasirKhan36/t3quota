@@ -189,10 +189,11 @@ struct ProviderStatus: Equatable {
 
     // MARK: Settings
 
-    /// Shows `mode`, or the detailed cards if `mode` is already showing. Saved immediately.
-    func toggleViewMode(_ mode: QuotaViewMode) {
+    /// Switches the popover's layout. Saved immediately.
+    func setViewMode(_ mode: QuotaViewMode) {
+        guard mode != settings.viewMode else { return }
         var next = settings
-        next.viewMode = settings.viewMode == mode ? .cards : mode
+        next.viewMode = mode
         next.save(to: defaults)
         settings = next
     }

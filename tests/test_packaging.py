@@ -19,15 +19,56 @@ def main() -> None:
     assert "64bit" in scoop_data["architecture"] and "arm64" in scoop_data["architecture"]
 
     cask_path = REPO_ROOT / "Casks" / "t3quota.rb"
-    assert 'uninstall quit: "local.t3quota"' in cask_path.read_text(encoding="utf-8")
+    cask_current = cask_path.read_text(encoding="utf-8")
+    assert 'uninstall quit: "local.t3quota"' in cask_current
     if subprocess.run(["which", "ruby"], capture_output=True).returncode == 0:
         res = subprocess.run(["ruby", "-c", str(cask_path)], capture_output=True, text=True)
         assert res.returncode == 0, res.stderr
 
-    # 2. macOS prebuilt installer syntax and --help work.
-    install_macos = REPO_ROOT / "scripts" / "install-macos.sh"
-    res = subprocess.run(["bash", "-n", str(install_macos)], capture_output=True, text=True)
+    # 2. Shell and Python packaging scripts pass syntax checks.
+    for sh_script in (
+        REPO_ROOT / "scripts" / "install-macos.sh",
+        REPO_ROOT / "macos" / "build.sh",
+        REPO_ROOT / "macos" / "install.sh",
+        REPO_ROOT / "macos" / "package" / "fetch-sparkle.sh",
+    ):
+        res = subprocess.run(["bash", "-n", str(sh_script)], capture_output=True, text=True)
+        assert res.returncode == 0, f"{sh_script}: {res.stderr}"
+
+    # Run macos/install.sh default source-install branch with a stubbed build.sh under stock bash (catches bash 3.2 set -u array bugs).
+    with TemporaryDirectory(prefix="t3quota-install-sh-test-") as tmp_install:
+        tmp_root = Path(tmp_install)
+        stub_dir = tmp_root / "macos"
+        stub_dir.mkdir()
+        fake_bin = tmp_root / "bin"
+        fake_bin.mkdir()
+        pgrep_stub = fake_bin / "pgrep"
+        pgrep_stub.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        pgrep_stub.chmod(0o755)
+        (stub_dir / "install.sh").write_text((REPO_ROOT / "macos" / "install.sh").read_text(encoding="utf-8"), encoding="utf-8")
+        marker = tmp_root / "built.txt"
+        (stub_dir / "build.sh").write_text(
+            f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" > \"{marker}\"\n",
+            encoding="utf-8",
+        )
+        env = {**os.environ, "HOME": str(tmp_root), "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}
+        res = subprocess.run(
+            ["/bin/bash", str(stub_dir / "install.sh"), "--no-open"],
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert marker.exists() and str(tmp_root / "Applications" / "t3quota.app") in marker.read_text(encoding="utf-8")
+
+    res = subprocess.run(
+        [sys.executable, "-m", "py_compile", str(REPO_ROOT / "macos" / "package" / "appcast.py")],
+        capture_output=True,
+        text=True,
+    )
     assert res.returncode == 0, res.stderr
+
+    install_macos = REPO_ROOT / "scripts" / "install-macos.sh"
     res = subprocess.run(["bash", str(install_macos), "--help"], capture_output=True, text=True)
     assert res.returncode == 0 and "--applications" in res.stdout, res.stdout + res.stderr
     assert "--uninstall" in res.stdout, res.stdout
@@ -97,10 +138,31 @@ def main() -> None:
         cask_text = cask_out.read_text(encoding="utf-8")
         assert 'version "1.2.3"' in cask_text
         assert f'sha256 "{mac_sha}"' in cask_text
+        assert "auto_updates true" not in cask_text
         assert 'uninstall quit: "local.t3quota"' in cask_text
         if subprocess.run(["which", "ruby"], capture_output=True).returncode == 0:
             res = subprocess.run(["ruby", "-c", str(cask_out)], capture_output=True, text=True)
             assert res.returncode == 0, res.stderr
+
+        res_auto = subprocess.run(
+            [
+                sys.executable,
+                str(REPO_ROOT / "scripts" / "update-package-manifests.py"),
+                "--version",
+                "v1.2.3",
+                "--checksums",
+                str(sums),
+                "--cask-out",
+                str(cask_out),
+                "--scoop-out",
+                str(scoop_out),
+                "--auto-updates",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert res_auto.returncode == 0, res_auto.stdout + res_auto.stderr
+        assert "auto_updates true" in cask_out.read_text(encoding="utf-8")
 
         scoop_gen = json.loads(scoop_out.read_text(encoding="utf-8"))
         assert scoop_gen["version"] == "1.2.3"

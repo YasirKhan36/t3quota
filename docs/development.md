@@ -55,12 +55,13 @@ python windows\tests\smoke.py ".build\windows\win-x64\t3quota.exe"
 
 ## Releases
 
-Bump the version in `macos/build.sh` (`CFBundleShortVersionString`) and `windows/src/T3Quota.App/T3Quota.App.csproj` (`Version`), merge to `main`, then push a matching tag (for example `v1.0.0`). `.github/workflows/release.yml` then:
+Bump the version in `macos/build.sh` (`CFBundleShortVersionString` and increment `CFBundleVersion` for Sparkle) and `windows/src/T3Quota.App/T3Quota.App.csproj` (`Version`), merge to `main`, then push a matching tag (for example `v1.1.1`). `.github/workflows/release.yml` then:
 
-1. Checks the tag matches both versions, runs the macOS smoke tests and Windows unit and smoke tests, and packages macOS universal, Windows x64, and Windows arm64.
-2. Writes `SHA256SUMS.txt` and runs `scripts/update-package-manifests.py` to update `Casks/t3quota.rb` (Homebrew) and `bucket/t3quota.json` (Scoop) and generate Winget manifests (the `winget-manifests` workflow artifact).
-3. Publishes the GitHub Release with the `.dmg`, `.zip` files, and `SHA256SUMS.txt`. Rerunning the workflow replaces the assets on an existing release.
-4. Opens a `release/manifests-<tag>` pull request with the updated Cask and Scoop manifests. Merge it to ship the release to Homebrew and Scoop users.
+1. Checks the tag matches both versions, runs the macOS unit/smoke tests and Windows unit/smoke tests, and packages macOS universal, Windows x64, and Windows arm64.
+2. When the `SPARKLE_PUBLIC_KEY` and `SPARKLE_PRIVATE_KEY` repository secrets are configured, embeds Sparkle 2 (`macos/build.sh --sparkle --universal`), signs the macOS ZIP and generates a signed `appcast.xml` via `macos/package/appcast.py`. Generate a keypair once (after running `bash macos/package/fetch-sparkle.sh`) with `bin/generate_keys --account t3quota` and export the 32-byte private key seed with `bin/generate_keys --account t3quota -x <seed-file>`, then store both values in GitHub Actions secrets.
+3. Writes `SHA256SUMS.txt` and runs `scripts/update-package-manifests.py` to update `Casks/t3quota.rb` (Homebrew) and `bucket/t3quota.json` (Scoop) and generate Winget manifests (the `winget-manifests` workflow artifact).
+4. Publishes the GitHub Release with the `.dmg`, `.zip` files, `SHA256SUMS.txt`, and `appcast.xml` (when signed). Rerunning the workflow replaces the assets on an existing release.
+5. Opens a `release/manifests-<tag>` pull request with the updated Cask and Scoop manifests. Merge it to ship the release to Homebrew and Scoop users.
 
 Tags with a `-` suffix (for example `v1.1.0-rc.1`) publish a prerelease and leave the package manifests and Winget alone.
 

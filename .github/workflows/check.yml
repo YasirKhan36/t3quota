@@ -19,8 +19,27 @@ jobs:
           persist-credentials: false
       - name: Unit tests
         run: bash macos/test.sh
-      - name: Build
-        run: bash macos/build.sh "$PWD/.build/t3quota.app"
+      - name: Build (source)
+        run: bash macos/build.sh "$PWD/.build/t3quota-source.app"
+      - name: Build (Sparkle) and verify signed appcast
+        run: |
+          sparkle_dir="$(bash macos/package/fetch-sparkle.sh)"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          pub="$(xcrun swift macos/package/test-sparkle-key.swift --generate "$tmp/seed.key")"
+          feed="https://updates.example.invalid/t3quota/appcast.xml"
+          T3QUOTA_UPDATE_FEED_URL="$feed" T3QUOTA_SPARKLE_PUBLIC_KEY="$pub" \
+            bash macos/build.sh --sparkle "$PWD/.build/t3quota.app"
+          otool -L ".build/t3quota.app/Contents/MacOS/t3quota" | grep -q '@rpath/Sparkle.framework'
+          ditto -c -k --sequesterRsrc --keepParent ".build/t3quota.app" "$tmp/t3quota-test.zip"
+          python3 macos/package/appcast.py \
+            --sparkle-dir "$sparkle_dir" \
+            --info ".build/t3quota.app/Contents/Info.plist" \
+            --zip "$tmp/t3quota-test.zip" \
+            --output "$tmp/appcast.xml" \
+            --public-key "$pub" \
+            --feed-url "$feed" \
+            --key-file "$tmp/seed.key"
       - name: Check provider discovery
         run: python3 tests/smoke.py ".build/t3quota.app/Contents/MacOS/t3quota"
       - name: Check packaging manifests

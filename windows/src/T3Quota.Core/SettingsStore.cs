@@ -31,6 +31,13 @@ public sealed class SettingsStore
         [JsonPropertyName("checkProvidersDirectly")]
         public bool? CheckProvidersDirectly { get; set; }
 
+        [JsonPropertyName("checkForUpdatesAutomatically")]
+        public bool? CheckForUpdatesAutomatically { get; set; }
+
+        [JsonPropertyName("lastUpdateCheckUtc")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LastUpdateCheckUtc { get; set; }
+
         [JsonPropertyName("viewMode")]
         public string? ViewMode { get; set; }
 
@@ -67,7 +74,8 @@ public sealed class SettingsStore
         {
             T3Home = TextHelpers.NonEmpty(doc?.T3Home),
             MonochromeAccent = doc?.MonochromeAccent ?? false,
-            CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true
+            CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true,
+            CheckForUpdatesAutomatically = doc?.CheckForUpdatesAutomatically ?? true
         };
 
         if (QuotaViewModeExtensions.TryParse(doc?.ViewMode, out var viewMode))
@@ -124,6 +132,8 @@ public sealed class SettingsStore
             Appearance = settings.Appearance.ToStorageValue(),
             MonochromeAccent = settings.MonochromeAccent,
             CheckProvidersDirectly = settings.CheckProvidersDirectly,
+            CheckForUpdatesAutomatically = settings.CheckForUpdatesAutomatically,
+            LastUpdateCheckUtc = existing?.LastUpdateCheckUtc,
             ViewMode = settings.ViewMode.ToStorageValue(),
             HasShownFlyout = existing?.HasShownFlyout ?? false
         };
@@ -138,6 +148,16 @@ public sealed class SettingsStore
         var doc = ReadDocument() ?? new PersistedDocument();
         if (doc.HasShownFlyout) return;
         doc.HasShownFlyout = true;
+        WriteDocument(doc);
+    }
+
+    public DateTimeOffset? GetLastUpdateCheckUtc() =>
+        TextHelpers.ParseIso8601(ReadDocument()?.LastUpdateCheckUtc);
+
+    public void RecordUpdateCheckUtc(DateTimeOffset checkedAtUtc)
+    {
+        var doc = ReadDocument() ?? new PersistedDocument();
+        doc.LastUpdateCheckUtc = checkedAtUtc.ToUniversalTime().ToString("O");
         WriteDocument(doc);
     }
 

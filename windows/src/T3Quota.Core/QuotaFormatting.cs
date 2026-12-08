@@ -29,7 +29,7 @@ public static class QuotaFormatting
         return rounded.ToString("0.#", culture ?? CultureInfo.CurrentCulture) + "%";
     }
 
-    /// <summary>The percent without decimals, for the compact view and dashboard where space is tight.</summary>
+    /// <summary>The percent without decimals, for the compact view and dashboard.</summary>
     public static string FormatWholePercent(double remaining, CultureInfo? culture = null)
     {
         var rounded = Math.Round(Math.Clamp(remaining, 0.0, 100.0), MidpointRounding.AwayFromZero);
@@ -53,7 +53,7 @@ public static class QuotaFormatting
         CultureInfo? culture = null)
     {
         if (!limit.Resets.HasValue)
-            return limit.Remaining == 100.0 ? "Full quota available" : "Reset time unavailable";
+            return "Reset time unavailable";
 
         var tz = timeZone ?? TimeZoneInfo.Local;
         var effectiveCulture = culture ?? CultureInfo.CurrentCulture;
@@ -69,6 +69,20 @@ public static class QuotaFormatting
         return $"Resets {localReset.ToString("MMM d", effectiveCulture)} at {time}";
     }
 
+    /// <summary>Compact countdown for dashboard tiles ("Resets in 4h", "Resets in 3d", "Reset", or "Reset unknown").
+    /// Rounds to the nearest unit, so 3 days 23 hours reads "4d" rather than "3d".</summary>
+    public static string FormatShortResetLabel(Limit limit, DateTimeOffset now)
+    {
+        if (!limit.Resets.HasValue) return "Reset unknown";
+        var seconds = (limit.Resets.Value - now).TotalSeconds;
+        if (seconds <= 0) return "Reset";
+        var minutes = (int)Math.Round(seconds / 60, MidpointRounding.AwayFromZero);
+        if (minutes < 60) return $"Resets in {Math.Max(1, minutes)}m";
+        var hours = (int)Math.Round(seconds / 3600, MidpointRounding.AwayFromZero);
+        if (hours < 24) return $"Resets in {hours}h";
+        return $"Resets in {(int)Math.Round(seconds / 86400, MidpointRounding.AwayFromZero)}d";
+    }
+
     /// <summary>"Checked just now", "Checked 7 min ago", "Checked 3 hr ago", then the clock time.</summary>
     public static string FormatAgeLabel(
         DateTimeOffset checkedAt,
@@ -81,6 +95,16 @@ public static class QuotaFormatting
         if (seconds < 3600) return $"Checked {(int)(seconds / 60)} min ago";
         if (seconds < 12 * 3600) return $"Checked {(int)(seconds / 3600)} hr ago";
         return FormatCheckedLabel(checkedAt, now, timeZone, culture);
+    }
+
+    /// <summary>Quiet per-provider age for the dashboard: omitted under a minute so fresh providers stay uncluttered.</summary>
+    public static string? FormatShortAgeLabel(DateTimeOffset checkedAt, DateTimeOffset now)
+    {
+        var seconds = Math.Max(0, (now - checkedAt).TotalSeconds);
+        if (seconds < 60) return null;
+        if (seconds < 3600) return $"{(int)(seconds / 60)}m";
+        if (seconds < 86400) return $"{(int)(seconds / 3600)}h";
+        return $"{(int)(seconds / 86400)}d";
     }
 
     public static string FormatCheckedLabel(
