@@ -1,16 +1,16 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "System-tray quota monitor for T3 Code",
   "homepage": "https://github.com/YasirKhan36/t3quota",
   "license": "MIT",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.1.0/t3quota-v1.1.0-windows-x64.zip",
-      "hash": "da7ea24b9381f7085282b740eaa2a394fa33e591cfca1bfe177c4c8ab2b08481"
+      "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.1.1/t3quota-v1.1.1-windows-x64.zip",
+      "hash": "152c110d386ee4d9a4f6e81b63be5f7cfd87aa8598d60af492d04f19b7dd9099"
     },
     "arm64": {
-      "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.1.0/t3quota-v1.1.0-windows-arm64.zip",
-      "hash": "a0bb48578e1c9bf4540324e0d13d3c2d4b90e80c07f79b046a2875d42e6b8a79"
+      "url": "https://github.com/YasirKhan36/t3quota/releases/download/v1.1.1/t3quota-v1.1.1-windows-arm64.zip",
+      "hash": "34d5e3c2714fc49874d8ad64882ad7b9d0b91869949d632144fed7273a56288f"
     }
   },
   "bin": "t3quota.exe",
