@@ -141,9 +141,14 @@ internal partial class FlyoutWindow : Window
         _model.Refresh();
     }
 
-    private void OnLayoutClick(object sender, RoutedEventArgs e)
+    private void OnCompactClick(object sender, RoutedEventArgs e)
     {
-        _model.ToggleCompactLayout();
+        _model.ToggleViewMode(QuotaViewMode.Compact);
+    }
+
+    private void OnDashboardClick(object sender, RoutedEventArgs e)
+    {
+        _model.ToggleViewMode(QuotaViewMode.Dashboard);
     }
 
     private void OnOptionsClick(object sender, RoutedEventArgs e)

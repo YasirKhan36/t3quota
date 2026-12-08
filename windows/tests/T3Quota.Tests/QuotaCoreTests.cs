@@ -544,10 +544,10 @@ public sealed class QuotaCoreTests : IDisposable
     }
 
     [Fact]
-    public void Store_ToggleCompactLayout_PersistsTheChoice()
+    public void Store_ToggleViewMode_SwitchesAndPersists()
     {
         var t3Root = CreateT3Dir();
-        var settingsPath = Path.Combine(_tempRoot, "compact-settings.json");
+        var settingsPath = Path.Combine(_tempRoot, "view-mode-settings.json");
         var settingsStore = new SettingsStore(settingsPath);
         using var store = new QuotaStore(
             settingsStore,
@@ -555,11 +555,31 @@ public sealed class QuotaCoreTests : IDisposable
             installationFactory: s => new T3Installation(s, _ => null),
             initialSettings: new WidgetSettings { T3Home = t3Root });
 
-        Assert.False(store.Settings.CompactLayout);
-        store.ToggleCompactLayout();
-        Assert.True(store.Settings.CompactLayout);
-        Assert.True(settingsStore.Load().CompactLayout);
+        Assert.Equal(QuotaViewMode.Cards, store.Settings.ViewMode);
+        store.ToggleViewMode(QuotaViewMode.Dashboard);
+        Assert.Equal(QuotaViewMode.Dashboard, store.Settings.ViewMode);
+        store.ToggleViewMode(QuotaViewMode.Compact);
+        Assert.Equal(QuotaViewMode.Compact, store.Settings.ViewMode);
+        Assert.Equal(QuotaViewMode.Compact, settingsStore.Load().ViewMode);
         Assert.True(settingsStore.Load().CheckProvidersDirectly);
+        store.ToggleViewMode(QuotaViewMode.Compact);
+        Assert.Equal(QuotaViewMode.Cards, store.Settings.ViewMode);
+    }
+
+    [Fact]
+    public void SettingsStore_MigratesTheLegacyCompactFlag()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "legacy-settings.json");
+        File.WriteAllText(settingsPath, """{ "compactLayout": true }""");
+        var settingsStore = new SettingsStore(settingsPath);
+
+        var settings = settingsStore.Load();
+        Assert.Equal(QuotaViewMode.Compact, settings.ViewMode);
+
+        settings.ViewMode = QuotaViewMode.Dashboard;
+        settingsStore.Save(settings);
+        Assert.DoesNotContain("compactLayout", File.ReadAllText(settingsPath));
+        Assert.Equal(QuotaViewMode.Dashboard, settingsStore.Load().ViewMode);
     }
 
     private QuotaStore CreateStore(string t3Root, ILiveReader claudeReader, Action<WidgetSettings>? configure = null)

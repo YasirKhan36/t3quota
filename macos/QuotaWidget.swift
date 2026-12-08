@@ -50,11 +50,15 @@ struct QuotaView: View {
     let quit: () -> Void
     @State private var listHeight: CGFloat = 380
     @State private var hoveredRefresh = false
-    @State private var hoveredLayout = false
+    @State private var hoveredCompact = false
+    @State private var hoveredDashboard = false
     @State private var hoveredOptions = false
 
     /// Up to this many detailed cards show in full; more scroll.
     private static let unscrolledCardLimit = 3
+
+    private var isDashboard: Bool { model.settings.viewMode == .dashboard }
+    private var isCompact: Bool { model.settings.viewMode == .compact }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,16 +75,26 @@ struct QuotaView: View {
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
                     Button {
-                        withAnimation(.snappy(duration: 0.2)) { model.toggleCompactLayout() }
+                        withAnimation(.snappy(duration: 0.2)) { model.toggleViewMode(.dashboard) }
                     } label: {
-                        Image(systemName: model.settings.compactLayout
-                              ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                            .modifier(QuotaIconButtonChrome(isHovered: hoveredLayout, isDisabled: false))
+                        Image(systemName: isDashboard ? "square.grid.2x2.fill" : "square.grid.2x2")
+                            .modifier(QuotaIconButtonChrome(isHovered: hoveredDashboard, isDisabled: false))
                     }
                     .buttonStyle(.borderless)
-                    .onHover { hoveredLayout = $0 }
-                    .accessibilityLabel(model.settings.compactLayout ? "Show details" : "Show compact view")
-                    .help(model.settings.compactLayout ? "Show details" : "Show compact view")
+                    .onHover { hoveredDashboard = $0 }
+                    .accessibilityLabel(isDashboard ? "Show details" : "Show dashboard view")
+                    .help(isDashboard ? "Show details" : "Show dashboard view")
+
+                    Button {
+                        withAnimation(.snappy(duration: 0.2)) { model.toggleViewMode(.compact) }
+                    } label: {
+                        Image(systemName: isCompact ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                            .modifier(QuotaIconButtonChrome(isHovered: hoveredCompact, isDisabled: false))
+                    }
+                    .buttonStyle(.borderless)
+                    .onHover { hoveredCompact = $0 }
+                    .accessibilityLabel(isCompact ? "Show details" : "Show compact view")
+                    .help(isCompact ? "Show details" : "Show compact view")
 
                     Button {
                         model.refresh()
@@ -143,33 +157,57 @@ struct QuotaView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
                 .padding(.horizontal, QuotaLayout.inset)
-            } else if model.settings.compactLayout {
-                QuotaCompactList(
-                    providers: model.visibleProviders,
-                    statuses: model.statuses,
-                    now: model.now,
-                    monochrome: model.monochromeAccent
-                )
-                .padding(QuotaLayout.inset)
-            } else if model.visibleProviders.count <= Self.unscrolledCardLimit {
-                providerCards
             } else {
-                ScrollView {
-                    providerCards
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                switch model.settings.viewMode {
+                case .cards:
+                    scrollingPastCardLimit { providerCards }
+                case .compact:
+                    QuotaCompactList(
+                        providers: model.visibleProviders,
+                        statuses: model.statuses,
+                        now: model.now,
+                        monochrome: model.monochromeAccent
+                    )
+                    .padding(QuotaLayout.inset)
+                case .dashboard:
+                    scrollingPastCardLimit { dashboard }
                 }
-                .scrollIndicators(.automatic)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(listHeight, QuotaLayout.popoverMaxListHeight))
             }
         }
         .frame(width: QuotaLayout.popoverWidth)
         .fixedSize(horizontal: false, vertical: true)
         .onDisappear {
             hoveredRefresh = false
-            hoveredLayout = false
+            hoveredCompact = false
+            hoveredDashboard = false
             hoveredOptions = false
         }
+    }
+
+    /// Shows `content` in full for up to `unscrolledCardLimit` providers and scrolls it beyond that.
+    @ViewBuilder
+    private func scrollingPastCardLimit<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if model.visibleProviders.count <= Self.unscrolledCardLimit {
+            content()
+        } else {
+            ScrollView {
+                content()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+            }
+            .scrollIndicators(.automatic)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(listHeight, QuotaLayout.popoverMaxListHeight))
+        }
+    }
+
+    private var dashboard: some View {
+        QuotaDashboardGrid(
+            providers: model.visibleProviders,
+            statuses: model.statuses,
+            now: model.now,
+            monochrome: model.monochromeAccent
+        )
+        .padding(QuotaLayout.inset)
     }
 
     private var providerCards: some View {

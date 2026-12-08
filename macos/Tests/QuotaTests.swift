@@ -271,6 +271,28 @@ private func snapshot(_ remaining: Double, checked: Date = .now) -> Snapshot {
     check(!store.isRefreshing, "cancelling clears the refreshing state")
 }
 
+@MainActor private func testViewModeToggleAndMigration() {
+    let legacy = freshDefaults()
+    legacy.set(true, forKey: "CompactLayout")
+    check(WidgetSettings.load(from: legacy).viewMode == .compact, "the 1.1.0 compact flag loads as the compact view")
+
+    let defaults = freshDefaults()
+    let store = QuotaStore(settings: WidgetSettings.load(from: defaults), defaults: defaults, readers: [:])
+    check(store.settings.viewMode == .cards, "cards are the default view")
+    store.toggleViewMode(.dashboard)
+    check(store.settings.viewMode == .dashboard, "the dashboard button shows the dashboard")
+    store.toggleViewMode(.compact)
+    check(store.settings.viewMode == .compact, "the compact button switches straight from the dashboard")
+    check(WidgetSettings.load(from: defaults).viewMode == .compact, "the view mode is saved")
+    store.toggleViewMode(.compact)
+    check(store.settings.viewMode == .cards, "pressing the active view's button returns to cards")
+
+    legacy.set(QuotaViewMode.dashboard.rawValue, forKey: "ViewMode")
+    WidgetSettings.load(from: legacy).save(to: legacy)
+    check(legacy.object(forKey: "CompactLayout") == nil, "saving drops the legacy compact flag")
+    check(WidgetSettings.load(from: legacy).viewMode == .dashboard, "the saved view mode wins over the legacy flag")
+}
+
 @main struct QuotaTests {
     @MainActor static func main() async {
         do { try testSharedFixtures() } catch { check(false, "fixtures: \(error)") }
@@ -281,6 +303,7 @@ private func snapshot(_ remaining: Double, checked: Date = .now) -> Snapshot {
         await testStoreQueuesManualRefresh()
         await testLiveAndCacheComposition()
         await testSettingsChangeDropsInFlightResult()
+        testViewModeToggleAndMigration()
         print("\(passes) checks passed, \(failures) failed")
         exit(failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }

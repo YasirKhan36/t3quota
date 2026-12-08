@@ -31,8 +31,13 @@ public sealed class SettingsStore
         [JsonPropertyName("checkProvidersDirectly")]
         public bool? CheckProvidersDirectly { get; set; }
 
+        [JsonPropertyName("viewMode")]
+        public string? ViewMode { get; set; }
+
+        /// <summary>How 1.1.0 stored the compact view. Read once to migrate, never written.</summary>
         [JsonPropertyName("compactLayout")]
-        public bool CompactLayout { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? CompactLayout { get; set; }
 
         [JsonPropertyName("hasShownFlyout")]
         public bool HasShownFlyout { get; set; }
@@ -62,9 +67,13 @@ public sealed class SettingsStore
         {
             T3Home = TextHelpers.NonEmpty(doc?.T3Home),
             MonochromeAccent = doc?.MonochromeAccent ?? false,
-            CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true,
-            CompactLayout = doc?.CompactLayout ?? false
+            CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true
         };
+
+        if (QuotaViewModeExtensions.TryParse(doc?.ViewMode, out var viewMode))
+            settings.ViewMode = viewMode;
+        else if (doc?.CompactLayout == true)
+            settings.ViewMode = QuotaViewMode.Compact;
 
         if (doc?.Instances is not null)
         {
@@ -115,7 +124,7 @@ public sealed class SettingsStore
             Appearance = settings.Appearance.ToStorageValue(),
             MonochromeAccent = settings.MonochromeAccent,
             CheckProvidersDirectly = settings.CheckProvidersDirectly,
-            CompactLayout = settings.CompactLayout,
+            ViewMode = settings.ViewMode.ToStorageValue(),
             HasShownFlyout = existing?.HasShownFlyout ?? false
         };
 

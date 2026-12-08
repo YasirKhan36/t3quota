@@ -132,6 +132,46 @@ public static class AppearancePreferenceExtensions
     }
 }
 
+/// <summary>How the flyout lays out providers. Stored by name, so values may be added but not renamed.</summary>
+public enum QuotaViewMode
+{
+    /// <summary>A card per provider with a bar, percent, and reset time for each window.</summary>
+    Cards,
+    /// <summary>One line per provider with up to three windows inline.</summary>
+    Compact,
+    /// <summary>A square tile per window with the percent inside a ring gauge.</summary>
+    Dashboard
+}
+
+public static class QuotaViewModeExtensions
+{
+    public static string ToStorageValue(this QuotaViewMode mode) => mode switch
+    {
+        QuotaViewMode.Compact => "compact",
+        QuotaViewMode.Dashboard => "dashboard",
+        _ => "cards"
+    };
+
+    public static bool TryParse(string? value, out QuotaViewMode mode)
+    {
+        switch (TextHelpers.NonEmpty(value)?.ToLowerInvariant())
+        {
+            case "cards":
+                mode = QuotaViewMode.Cards;
+                return true;
+            case "compact":
+                mode = QuotaViewMode.Compact;
+                return true;
+            case "dashboard":
+                mode = QuotaViewMode.Dashboard;
+                return true;
+            default:
+                mode = QuotaViewMode.Cards;
+                return false;
+        }
+    }
+}
+
 public enum GaugeLevel
 {
     Level0,
@@ -228,8 +268,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
     public bool MonochromeAccent { get; set; }
     /// <summary>Ask providers for quota directly (Claude Code's sign-in, the Codex CLI) instead of only reading T3's cache.</summary>
     public bool CheckProvidersDirectly { get; set; } = true;
-    /// <summary>Show one line per provider with no bars.</summary>
-    public bool CompactLayout { get; set; }
+    public QuotaViewMode ViewMode { get; set; } = QuotaViewMode.Cards;
 
     public WidgetSettings Clone() => new()
     {
@@ -239,7 +278,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
         Appearance = Appearance,
         MonochromeAccent = MonochromeAccent,
         CheckProvidersDirectly = CheckProvidersDirectly,
-        CompactLayout = CompactLayout
+        ViewMode = ViewMode
     };
 
     public bool RequiresQuotaRefresh(WidgetSettings previous)
@@ -265,7 +304,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
             && Appearance == other.Appearance
             && MonochromeAccent == other.MonochromeAccent
             && CheckProvidersDirectly == other.CheckProvidersDirectly
-            && CompactLayout == other.CompactLayout;
+            && ViewMode == other.ViewMode;
     }
 
     public override bool Equals(object? obj) => Equals(obj as WidgetSettings);
@@ -277,7 +316,7 @@ public sealed class WidgetSettings : IEquatable<WidgetSettings>
         hash.Add(Appearance);
         hash.Add(MonochromeAccent);
         hash.Add(CheckProvidersDirectly);
-        hash.Add(CompactLayout);
+        hash.Add(ViewMode);
         foreach (var kv in Instances.OrderBy(k => k.Key))
         {
             hash.Add(kv.Key);

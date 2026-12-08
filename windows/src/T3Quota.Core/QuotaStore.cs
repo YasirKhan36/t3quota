@@ -221,13 +221,14 @@ public sealed class QuotaStore : IDisposable
         return true;
     }
 
-    /// <summary>Switches between the detailed cards and the one-line compact view. Saved immediately.</summary>
-    public void ToggleCompactLayout()
+    /// <summary>Shows <paramref name="mode"/>, or the detailed cards if it is already showing. Saved immediately.</summary>
+    public void ToggleViewMode(QuotaViewMode mode)
     {
         lock (_gate)
         {
+            var next = _settings.ViewMode == mode ? QuotaViewMode.Cards : mode;
             _settings = _settings.Clone();
-            _settings.CompactLayout = !_settings.CompactLayout;
+            _settings.ViewMode = next;
             _settingsStore.Save(_settings);
         }
         RaiseChanged();

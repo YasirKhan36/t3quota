@@ -107,11 +107,18 @@ internal static class ScreenshotCapture
             await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-light.png"));
 
-            quotaStore.ToggleCompactLayout();
+            quotaStore.ToggleViewMode(QuotaViewMode.Dashboard);
+            await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-light.png"));
+
             themeManager.Apply(AppearancePreference.Dark, app);
             await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-dark.png"));
+
+            quotaStore.ToggleViewMode(QuotaViewMode.Compact);
+            await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-compact-dark.png"));
-            quotaStore.ToggleCompactLayout();
+            quotaStore.ToggleViewMode(QuotaViewMode.Compact);
             flyout.Close();
 
             // Capture Settings in Dark

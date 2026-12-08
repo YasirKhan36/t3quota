@@ -360,6 +360,16 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the popover lays out providers. Stored by raw value, so cases may be added but not renamed.
+enum QuotaViewMode: String, CaseIterable {
+    /// A card per provider with a bar, percent, and reset time for each window.
+    case cards
+    /// One line per provider with up to three windows inline.
+    case compact
+    /// A square tile per window with the percent inside a ring gauge.
+    case dashboard
+}
+
 struct WidgetSettings: Equatable {
     var t3Home: String?
     var instances: [Provider: String] = [:]
@@ -368,8 +378,7 @@ struct WidgetSettings: Equatable {
     var monochromeAccent = false
     /// Ask providers for quota directly (Claude Code's sign-in, the Codex CLI) instead of only reading T3's cache.
     var checkProvidersDirectly = true
-    /// Show one line per provider with no bars.
-    var compactLayout = false
+    var viewMode: QuotaViewMode = .cards
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var settings = Self(t3Home: nonEmpty(defaults.string(forKey: "T3Home")))
@@ -387,7 +396,12 @@ struct WidgetSettings: Equatable {
         }
         settings.monochromeAccent = defaults.bool(forKey: "MonochromeAccent")
         settings.checkProvidersDirectly = defaults.object(forKey: "CheckProvidersDirectly") == nil || defaults.bool(forKey: "CheckProvidersDirectly")
-        settings.compactLayout = defaults.bool(forKey: "CompactLayout")
+        if let mode = defaults.string(forKey: "ViewMode").flatMap(QuotaViewMode.init(rawValue:)) {
+            settings.viewMode = mode
+        } else if defaults.bool(forKey: "CompactLayout") {
+            // 1.1.0 stored the compact view as a flag.
+            settings.viewMode = .compact
+        }
         return settings
     }
 
@@ -400,7 +414,8 @@ struct WidgetSettings: Equatable {
         defaults.set(appearance.rawValue, forKey: "Appearance")
         defaults.set(monochromeAccent, forKey: "MonochromeAccent")
         defaults.set(checkProvidersDirectly, forKey: "CheckProvidersDirectly")
-        defaults.set(compactLayout, forKey: "CompactLayout")
+        defaults.set(viewMode.rawValue, forKey: "ViewMode")
+        defaults.removeObject(forKey: "CompactLayout")
     }
 
     func requiresQuotaRefresh(comparedTo previous: WidgetSettings) -> Bool {

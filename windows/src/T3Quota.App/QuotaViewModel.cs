@@ -36,14 +36,46 @@ public sealed class QuotaBarWidthConverter : IMultiValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Draws the filled part of a ring gauge: an arc clockwise from twelve o'clock, sized to sit on a
+/// track ellipse of the same <see cref="Diameter"/> and <see cref="Thickness"/>.</summary>
+public sealed class QuotaRingArcConverter : IValueConverter
+{
+    public double Diameter { get; set; } = 52;
+    public double Thickness { get; set; } = 5;
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is not double fraction || double.IsNaN(fraction) || fraction <= 0) return Geometry.Empty;
+
+        var radius = (Diameter - Thickness) / 2;
+        var center = new Point(Diameter / 2, Diameter / 2);
+        if (fraction >= 1) return new EllipseGeometry(center, radius, radius);
+
+        var angle = 2 * Math.PI * fraction;
+        var start = new Point(center.X, center.Y - radius);
+        var end = new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle));
+        var figure = new PathFigure { StartPoint = start, IsClosed = false };
+        figure.Segments.Add(new ArcSegment(end, new Size(radius, radius), 0, fraction > 0.5, SweepDirection.Clockwise, true));
+        var geometry = new PathGeometry([figure]);
+        geometry.Freeze();
+        return geometry;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 public sealed class LimitRowItem
 {
     public string Label { get; init; } = string.Empty;
     public string PercentText { get; init; } = string.Empty;
+    /// <summary>The percent without decimals, for the dashboard tile.</summary>
+    public string WholePercentText { get; init; } = string.Empty;
     public string ResetText { get; init; } = string.Empty;
     public double Fraction { get; init; }
     public bool IsLow { get; init; }
     public bool UseWarningColor { get; init; }
+    public string Tooltip => $"{Label}: {PercentText} left · {ResetText}";
 }
 
 public sealed class ProviderCardItem
@@ -64,7 +96,14 @@ public sealed class ProviderCardItem
     /// <summary>What to say under the limits: a failed check, then old numbers.</summary>
     public string? ErrorText { get; init; }
     public bool HasError => !string.IsNullOrEmpty(ErrorText);
+    /// <summary>The dashboard has no room under its tiles, so it shows the note only in place of them.</summary>
+    public bool HasErrorWithoutLimits => HasError && !HasLimits;
     public bool IsLoading => !HasError && !HasLimits;
+    /// <summary>A failed check or old numbers, flagged with an icon where there is no room for the note.</summary>
+    public bool ShowAttention { get; init; }
+    public string AttentionGlyph { get; init; } = "\uE7BA";
+    /// <summary>The dashboard header's tooltip: the note if there is one, otherwise where the numbers came from.</summary>
+    public string? HeaderTooltip => ErrorText ?? CheckedTooltip;
 }
 
 public sealed class CompactChipItem
@@ -143,11 +182,17 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
         : "Refresh quota";
 
     public bool HasVisibleProviders => VisibleProviders.Count > 0;
-    public bool IsCompact => _store.Settings.CompactLayout;
+    public QuotaViewMode ViewMode => _store.Settings.ViewMode;
+    public bool IsCompact => ViewMode == QuotaViewMode.Compact;
+    public bool IsDashboard => ViewMode == QuotaViewMode.Dashboard;
+    private bool FitsUnscrolled => VisibleProviders.Count <= UnscrolledCardLimit;
     public bool ShowCompact => HasVisibleProviders && IsCompact;
-    public bool ShowCardsUnscrolled => HasVisibleProviders && !IsCompact && VisibleProviders.Count <= UnscrolledCardLimit;
-    public bool ShowCardsScrolled => HasVisibleProviders && !IsCompact && VisibleProviders.Count > UnscrolledCardLimit;
-    public string LayoutToggleTooltip => IsCompact ? "Show details" : "Show compact view";
+    public bool ShowCardsUnscrolled => HasVisibleProviders && ViewMode == QuotaViewMode.Cards && FitsUnscrolled;
+    public bool ShowCardsScrolled => HasVisibleProviders && ViewMode == QuotaViewMode.Cards && !FitsUnscrolled;
+    public bool ShowDashboardUnscrolled => HasVisibleProviders && IsDashboard && FitsUnscrolled;
+    public bool ShowDashboardScrolled => HasVisibleProviders && IsDashboard && !FitsUnscrolled;
+    public string CompactToggleTooltip => IsCompact ? "Show details" : "Show compact view";
+    public string DashboardToggleTooltip => IsDashboard ? "Show details" : "Show dashboard view";
 
     private IReadOnlyDictionary<Provider, ProviderStatus> Statuses => _previewStatuses ?? _store.Statuses;
     private DateTimeOffset Now => _previewStatuses is null ? _store.Now : DateTimeOffset.Now;
@@ -172,7 +217,7 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
     public string StatusTooltip => QuotaFormatting.FormatStatusTooltip(LowestRemainingQuota);
 
     public void Refresh() => _store.Refresh();
-    public void ToggleCompactLayout() => _store.ToggleCompactLayout();
+    public void ToggleViewMode(QuotaViewMode mode) => _store.ToggleViewMode(mode);
     public bool Apply(WidgetSettings settings) => _store.Apply(settings);
 
     public void SetAppearancePreview(bool monochromeAccent)
@@ -225,6 +270,9 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
 
             var dotBrush = new SolidColorBrush(ThemeManager.GetProviderColor(provider, monochrome, isDark));
             dotBrush.Freeze();
+            var showAttention = snapshot is not null && (isStale || status?.Problem is not null);
+            // Segoe Fluent Icons / MDL2 Assets: Warning, Clock.
+            var attentionGlyph = status?.Problem is not null ? "\uE7BA" : "\uE823";
 
             IReadOnlyList<LimitRowItem> limitRows = snapshot is null
                 ? Array.Empty<LimitRowItem>()
@@ -236,6 +284,7 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
                     {
                         Label = limit.Label,
                         PercentText = QuotaFormatting.FormatPercent(remaining),
+                        WholePercentText = QuotaFormatting.FormatWholePercent(remaining),
                         ResetText = QuotaFormatting.FormatResetLabel(limit, now),
                         Fraction = Math.Clamp(remaining / 100.0, 0.0, 1.0),
                         IsLow = isLow,
@@ -256,7 +305,9 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
                 UseStaleWarningColor = isStale && !monochrome,
                 IsRefreshingWithData = status?.IsLoading == true && snapshot is not null,
                 Limits = limitRows,
-                ErrorText = NoteFor(status, isStale)
+                ErrorText = NoteFor(status, isStale),
+                ShowAttention = showAttention,
+                AttentionGlyph = attentionGlyph
             });
 
             CompactRows.Add(new CompactRowItem
@@ -265,23 +316,17 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
                 DotBrush = dotBrush,
                 Chips = snapshot is null
                     ? Array.Empty<CompactChipItem>()
-                    : snapshot.Limits.Take(MaxInlineChips).Select(limit =>
+                    : snapshot.Limits.Take(MaxInlineChips).Zip(limitRows, (limit, row) => new CompactChipItem
                     {
-                        var remaining = limit.RemainingAt(now);
-                        return new CompactChipItem
-                        {
-                            Label = limit.ShortLabel,
-                            PercentText = Math.Round(Math.Clamp(remaining, 0, 100), MidpointRounding.AwayFromZero)
-                                .ToString("0", CultureInfo.CurrentCulture) + "%",
-                            UseWarningColor = QuotaFormatting.IsLowQuota(remaining) && !monochrome
-                        };
+                        Label = limit.ShortLabel,
+                        PercentText = row.WholePercentText,
+                        UseWarningColor = row.UseWarningColor
                     }).ToList(),
                 ChipsOpacity = isStale ? 0.6 : 1.0,
                 MessageText = status?.Problem ?? (snapshot is null ? "Checking..." : null),
-                ShowAttention = snapshot is not null && (isStale || status?.Problem is not null),
+                ShowAttention = showAttention,
                 UseStaleWarningColor = isStale && !monochrome,
-                // Segoe Fluent Icons / MDL2 Assets: Warning, Clock.
-                AttentionGlyph = status?.Problem is not null ? "\uE7BA" : "\uE823",
+                AttentionGlyph = attentionGlyph,
                 IsSeparatorVisible = index < providers.Count - 1,
                 Tooltip = CompactTooltip(status, now)
             });
@@ -289,11 +334,16 @@ internal sealed class QuotaViewModel : INotifyPropertyChanged, IDisposable
 
         IsRefreshing = _previewStatuses is null && _store.IsRefreshing;
         OnPropertyChanged(nameof(HasVisibleProviders));
+        OnPropertyChanged(nameof(ViewMode));
         OnPropertyChanged(nameof(IsCompact));
+        OnPropertyChanged(nameof(IsDashboard));
         OnPropertyChanged(nameof(ShowCompact));
         OnPropertyChanged(nameof(ShowCardsUnscrolled));
         OnPropertyChanged(nameof(ShowCardsScrolled));
-        OnPropertyChanged(nameof(LayoutToggleTooltip));
+        OnPropertyChanged(nameof(ShowDashboardUnscrolled));
+        OnPropertyChanged(nameof(ShowDashboardScrolled));
+        OnPropertyChanged(nameof(CompactToggleTooltip));
+        OnPropertyChanged(nameof(DashboardToggleTooltip));
         OnPropertyChanged(nameof(GaugeLevel));
         OnPropertyChanged(nameof(StatusTooltip));
         StatusUpdated?.Invoke();

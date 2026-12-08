@@ -15,9 +15,14 @@ Direct checks run at launch, when you open the popover (if the last check is mor
 
 Claude works without T3 Code installed. Codex and Gemini do too, if the `codex` and `agy` command-line tools are installed and signed in.
 
-## Compact view
+## Views
 
-The button next to refresh switches between the detailed cards and a compact view with one line per provider and no bars. Hover a line to see every limit, its reset time, and where the numbers came from. Up to three providers show in full without scrolling; with more, the detailed view scrolls.
+Two buttons next to refresh switch away from the detailed cards. Press the active one again to go back.
+
+- **Dashboard** (the grid button) shows a square tile for each limit, with the percent left inside a ring. Hover a tile for its reset time.
+- **Compact** shows one line per provider with no bars, numbers aligned on the right. Hover a line to see every limit, its reset time, and where the numbers came from.
+
+Up to three providers show in full without scrolling; with more, the cards and the dashboard scroll. t3quota remembers the view you last picked.
 
 ## How old the numbers are
 

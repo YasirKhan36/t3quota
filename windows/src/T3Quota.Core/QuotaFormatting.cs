@@ -29,6 +29,13 @@ public static class QuotaFormatting
         return rounded.ToString("0.#", culture ?? CultureInfo.CurrentCulture) + "%";
     }
 
+    /// <summary>The percent without decimals, for the compact view and dashboard where space is tight.</summary>
+    public static string FormatWholePercent(double remaining, CultureInfo? culture = null)
+    {
+        var rounded = Math.Round(Math.Clamp(remaining, 0.0, 100.0), MidpointRounding.AwayFromZero);
+        return rounded.ToString("0", culture ?? CultureInfo.CurrentCulture) + "%";
+    }
+
     public static string FormatStatusTooltip(double? lowestRemaining, CultureInfo? culture = null)
     {
         if (!lowestRemaining.HasValue)

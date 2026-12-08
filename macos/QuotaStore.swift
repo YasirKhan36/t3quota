@@ -189,10 +189,10 @@ struct ProviderStatus: Equatable {
 
     // MARK: Settings
 
-    /// Switches between the detailed cards and the one-line compact view. Saved immediately.
-    func toggleCompactLayout() {
+    /// Shows `mode`, or the detailed cards if `mode` is already showing. Saved immediately.
+    func toggleViewMode(_ mode: QuotaViewMode) {
         var next = settings
-        next.compactLayout.toggle()
+        next.viewMode = settings.viewMode == mode ? .cards : mode
         next.save(to: defaults)
         settings = next
     }
