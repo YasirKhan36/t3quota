@@ -189,10 +189,11 @@ struct ProviderStatus: Equatable {
 
     // MARK: Settings
 
-    /// Switches between the detailed cards and the one-line compact view. Saved immediately.
-    func toggleCompactLayout() {
+    /// Switches the popover's layout. Saved immediately.
+    func setViewMode(_ mode: QuotaViewMode) {
+        guard mode != settings.viewMode else { return }
         var next = settings
-        next.compactLayout.toggle()
+        next.viewMode = mode
         next.save(to: defaults)
         settings = next
     }

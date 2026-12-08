@@ -221,13 +221,14 @@ public sealed class QuotaStore : IDisposable
         return true;
     }
 
-    /// <summary>Switches between the detailed cards and the one-line compact view. Saved immediately.</summary>
-    public void ToggleCompactLayout()
+    /// <summary>Switches the flyout's layout. Saved immediately.</summary>
+    public void SetViewMode(QuotaViewMode mode)
     {
         lock (_gate)
         {
+            if (_settings.ViewMode == mode) return;
             _settings = _settings.Clone();
-            _settings.CompactLayout = !_settings.CompactLayout;
+            _settings.ViewMode = mode;
             _settingsStore.Save(_settings);
         }
         RaiseChanged();

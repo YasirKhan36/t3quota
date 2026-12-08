@@ -23,6 +23,7 @@ internal partial class SettingsWindow : Window
     private readonly Action<AppearancePreference, bool> _onPreviewChange;
     private readonly Action<WidgetSettings> _onSave;
     private readonly Action _onCancel;
+    private readonly UpdateController? _updates;
 
     private T3Installation _installation;
     private bool _initializing = true;
@@ -33,7 +34,8 @@ internal partial class SettingsWindow : Window
         ThemeManager themeManager,
         Action<AppearancePreference, bool> onPreviewChange,
         Action<WidgetSettings> onSave,
-        Action onCancel)
+        Action onCancel,
+        UpdateController? updates = null)
     {
         InitializeComponent();
         _draft = initialSettings.Clone();
@@ -41,6 +43,7 @@ internal partial class SettingsWindow : Window
         _onPreviewChange = onPreviewChange;
         _onSave = onSave;
         _onCancel = onCancel;
+        _updates = updates;
         _installation = new T3Installation(_draft);
 
         TrySetWindowIcon();
@@ -51,6 +54,8 @@ internal partial class SettingsWindow : Window
         SourceInitialized += (_, _) => _themeManager.ApplyToWindow(this);
         Closed += OnSettingsClosed;
         _themeManager.ThemeChanged += OnThemeChanged;
+        if (_updates is not null)
+            _updates.StateChanged += OnUpdateStateChanged;
 
         PopulateInitialState();
         _initializing = false;
@@ -79,10 +84,34 @@ internal partial class SettingsWindow : Window
         ThemeDarkRadio.IsChecked = _draft.Appearance == AppearancePreference.Dark;
         MonochromeCheckBox.IsChecked = _draft.MonochromeAccent;
         CheckProvidersDirectlyCheckBox.IsChecked = _draft.CheckProvidersDirectly;
+        AutoUpdateCheckBox.IsChecked = _draft.CheckForUpdatesAutomatically;
 
         RebuildProviderRows();
+        UpdateUpdatesSection();
         UpdateFolderSection();
         UpdateValidationState();
+    }
+
+    private void UpdateUpdatesSection()
+    {
+        var version = _updates?.VersionText
+            ?? ReleaseUpdater.NormalizeVersion(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version).ToString(3);
+        VersionTextBlock.Text = $"t3quota {version}";
+        UpdateStatusTextBlock.Text = _updates?.StatusText ?? "Verified updates from GitHub Releases";
+        CheckForUpdatesButton.IsEnabled = _updates is not null && !_updates.IsBusy;
+        CheckForUpdatesButton.Content = _updates?.AvailableUpdate is { } update
+            ? $"Install Update ({update.Version.ToString(3)})..."
+            : "Check for Updates...";
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(OnUpdateStateChanged);
+            return;
+        }
+        UpdateUpdatesSection();
     }
 
     private void RebuildProviderRows()
@@ -276,6 +305,18 @@ internal partial class SettingsWindow : Window
         _draft.CheckProvidersDirectly = CheckProvidersDirectlyCheckBox.IsChecked == true;
     }
 
+    private void OnAutoUpdateChanged(object sender, RoutedEventArgs e)
+    {
+        if (_initializing) return;
+        _draft.CheckForUpdatesAutomatically = AutoUpdateCheckBox.IsChecked == true;
+    }
+
+    private void OnCheckForUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        if (_updates is null) return;
+        _ = _updates.CheckInteractivelyAsync(this);
+    }
+
     private void OnThemeChanged()
     {
         if (!Dispatcher.CheckAccess())
@@ -357,6 +398,8 @@ internal partial class SettingsWindow : Window
     private void OnSettingsClosed(object? sender, EventArgs e)
     {
         _themeManager.ThemeChanged -= OnThemeChanged;
+        if (_updates is not null)
+            _updates.StateChanged -= OnUpdateStateChanged;
         if (!_saved)
         {
             _onCancel();

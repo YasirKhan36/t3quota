@@ -13,6 +13,13 @@ enum QuotaSource: Equatable {
         case .t3Cache: return "Read from T3 Code"
         }
     }
+
+    var shortName: String {
+        switch self {
+        case .live: return "Direct"
+        case .t3Cache: return "T3 Code"
+        }
+    }
 }
 
 /// What a live reader gets to work with. `installation` describes T3 when it is installed; readers

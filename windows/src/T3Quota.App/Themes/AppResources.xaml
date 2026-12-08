@@ -4,12 +4,15 @@
     <SolidColorBrush x:Key="AppSurfaceBrush" Color="#F9F9F9" />
     <SolidColorBrush x:Key="AppBorderBrush" Color="#DDDDDD" />
     <SolidColorBrush x:Key="CardFillBrush" Color="#08000000" />
+    <SolidColorBrush x:Key="CardHoverBrush" Color="#0E000000" />
     <SolidColorBrush x:Key="CardStrokeBrush" Color="#16000000" />
     <SolidColorBrush x:Key="DividerBrush" Color="#16000000" />
     <SolidColorBrush x:Key="PrimaryTextBrush" Color="#1A1A1A" />
     <SolidColorBrush x:Key="SecondaryTextBrush" Color="#616161" />
     <SolidColorBrush x:Key="TrackBrush" Color="#18000000" />
     <SolidColorBrush x:Key="ProgressFillBrush" Color="#94000000" />
+    <SolidColorBrush x:Key="RingTrackBrush" Color="#1F000000" />
+    <SolidColorBrush x:Key="RingFillBrush" Color="#C7000000" />
     <SolidColorBrush x:Key="LowWarningBrush" Color="#EA580C" />
     <SolidColorBrush x:Key="IconHoverBrush" Color="#14000000" />
     <SolidColorBrush x:Key="FooterBarBrush" Color="#F3F3F3" />
@@ -129,6 +132,45 @@
                                 <Condition Property="IsMouseOver" Value="True" />
                             </MultiTrigger.Conditions>
                             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Compact icon segment for the three-way view switcher in the flyout header; Tag holds the active bool -->
+    <!-- IsChecked is set from code (FlyoutWindow.SyncViewModeButtons), never toggled by a binding. -->
+    <Style x:Key="ViewModeSegmentStyle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="26" />
+        <Setter Property="Height" Value="22" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+        <Setter Property="Opacity" Value="0.6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Pill"
+                            CornerRadius="5"
+                            Background="Transparent"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource SegmentedSelectedBrush}" />
+                            <Setter Property="Opacity" Value="1.0" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsChecked" Value="False" />
+                                <Condition Property="IsMouseOver" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Pill" Property="Background" Value="{DynamicResource IconHoverBrush}" />
+                            <Setter Property="Opacity" Value="1.0" />
                         </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

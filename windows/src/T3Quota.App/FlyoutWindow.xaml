@@ -28,6 +28,7 @@
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
         <local:QuotaBarWidthConverter x:Key="BarWidthConverter" />
+        <local:QuotaRingArcConverter x:Key="RingArcConverter" />
 
         <DataTemplate x:Key="ProviderCardTemplate">
                             <Border CornerRadius="10"
@@ -205,13 +206,34 @@
                         </DataTemplate>
 
         <DataTemplate x:Key="CompactRowTemplate">
-            <StackPanel ToolTip="{Binding Tooltip}" Background="Transparent">
-                <Grid Margin="12,9,12,9">
+            <StackPanel>
+                <UserControl Focusable="True"
+                             FocusVisualStyle="{x:Null}"
+                             ToolTip="{Binding Tooltip}"
+                             AutomationProperties.Name="{Binding AccessibleName}"
+                             AutomationProperties.HelpText="{Binding Tooltip}">
+                    <Border Padding="12,9,12,9"
+                            CornerRadius="{Binding RowCornerRadius}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="86" />
-                        <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <!-- The stale or problem icon sits beside the name so the numbers stay flush right -->
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Ellipse Width="6" Height="6" Fill="{Binding DotBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
                     <TextBlock Grid.Column="1"
@@ -221,10 +243,11 @@
                                Foreground="{DynamicResource PrimaryTextBrush}"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" />
-                    <ItemsControl Grid.Column="2"
+                    <ItemsControl Grid.Column="3"
                                   ItemsSource="{Binding Chips}"
                                   Opacity="{Binding ChipsOpacity}"
                                   Visibility="{Binding HasChips, Converter={StaticResource BoolToVis}}"
+                                  HorizontalAlignment="Right"
                                   VerticalAlignment="Center">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -233,7 +256,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,12,0">
+                                <StackPanel Orientation="Horizontal" Margin="10,0,0,0">
                                     <TextBlock Text="{Binding Label}"
                                                FontSize="10.5"
                                                Foreground="{DynamicResource SecondaryTextBrush}"
@@ -242,6 +265,8 @@
                                     <TextBlock Text="{Binding PercentText}"
                                                FontSize="12"
                                                FontWeight="SemiBold"
+                                               MinWidth="34"
+                                               TextAlignment="Right"
                                                VerticalAlignment="Bottom">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -258,14 +283,25 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Grid.Column="2"
+                    <TextBlock Grid.Column="3"
                                Text="{Binding MessageText}"
                                Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}"
                                FontSize="11.5"
                                Foreground="{DynamicResource SecondaryTextBrush}"
                                TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="3"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               Margin="10,0,0,0" />
+                    <TextBlock Grid.Column="2"
+                               Text="&#xE72C;"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource SecondaryTextBrush}"
+                               AutomationProperties.Name="Checking quota"
+                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0" />
+                    <TextBlock Grid.Column="2"
                                Text="{Binding AttentionGlyph}"
                                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                FontSize="12"
@@ -283,10 +319,274 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                </Grid>
+                    </Grid>
+                    </Border>
+                </UserControl>
                 <Border Height="1"
                         Background="{DynamicResource DividerBrush}"
                         Margin="26,0,0,0"
+                        Visibility="{Binding IsSeparatorVisible, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Dashboard: one horizontal row per provider separated by hairline dividers, with uniform
+             ring-gauge tiles right-aligned (88×88 for 1–2 limits, 73×80 when any provider has 3+). -->
+        <DataTemplate x:Key="DashboardTileTemplate">
+            <UserControl Focusable="False"
+                         Margin="{Binding TileMargin}"
+                         ToolTip="{Binding Tooltip}"
+                         AutomationProperties.Name="{Binding AccessibleName}">
+                <Border Width="{Binding TileWidth}"
+                        Height="{Binding TileHeight}"
+                        CornerRadius="10"
+                        BorderBrush="{DynamicResource CardStrokeBrush}"
+                        BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="{DynamicResource CardFillBrush}" />
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Width="{Binding RingDiameter}" Height="{Binding RingDiameter}" HorizontalAlignment="Center">
+                            <Ellipse Width="{Binding RingDiameter}"
+                                     Height="{Binding RingDiameter}"
+                                     Stroke="{DynamicResource RingTrackBrush}"
+                                     StrokeThickness="{Binding RingStroke}" />
+                            <Path Width="{Binding RingDiameter}"
+                                  Height="{Binding RingDiameter}"
+                                  StrokeThickness="{Binding RingStroke}"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round">
+                                <Path.Data>
+                                    <MultiBinding Converter="{StaticResource RingArcConverter}">
+                                        <Binding Path="Fraction" />
+                                        <Binding Path="RingDiameter" />
+                                        <Binding Path="RingStroke" />
+                                    </MultiBinding>
+                                </Path.Data>
+                                <Path.Style>
+                                    <Style TargetType="Path">
+                                        <Setter Property="Stroke" Value="{DynamicResource RingFillBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UseWarningColor}" Value="True">
+                                                <Setter Property="Stroke" Value="{DynamicResource LowWarningBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                            <TextBlock Text="{Binding WholePercentText}"
+                                       FontSize="{Binding PercentFontSize}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid HorizontalAlignment="Center" Margin="4,4,4,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Canvas Width="9"
+                                    Height="9"
+                                    Margin="0,0.5,2.5,0"
+                                    VerticalAlignment="Center"
+                                    Visibility="{Binding IsLow, Converter={StaticResource BoolToVis}}">
+                                <Ellipse Width="9" Height="9">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{DynamicResource SecondaryTextBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding UseWarningColor}" Value="True">
+                                                    <Setter Property="Fill" Value="{DynamicResource LowWarningBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <Line X1="4.5" Y1="2.2" X2="4.5" Y2="5.2"
+                                      Stroke="{DynamicResource AppSurfaceBrush}"
+                                      StrokeThickness="1.2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                                <Ellipse Width="1.3" Height="1.3"
+                                         Canvas.Left="3.85" Canvas.Top="6.1"
+                                         Fill="{DynamicResource AppSurfaceBrush}" />
+                            </Canvas>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Name}"
+                                       FontSize="{Binding LabelFontSize}"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                        <TextBlock Text="{Binding ShortResetText}"
+                                   FontSize="{Binding ResetFontSize}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   HorizontalAlignment="Center"
+                                   Margin="2,1,2,0" />
+                    </StackPanel>
+                </Border>
+            </UserControl>
+        </DataTemplate>
+
+        <DataTemplate x:Key="DashboardRowTemplate">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Provider name and quiet per-provider freshness -->
+                    <StackPanel VerticalAlignment="Center"
+                                Background="Transparent"
+                                ToolTip="{Binding HeaderTooltip}"
+                                Margin="0,0,2,0">
+                        <Grid VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Ellipse Width="6"
+                                     Height="6"
+                                     Fill="{Binding DotBrush}"
+                                     VerticalAlignment="Center"
+                                     Margin="0,0,6,0" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Name}"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid Margin="12,3,0,0"
+                              Visibility="{Binding HasSubline, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="&#xE72C;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="9"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,3.5,0"
+                                       AutomationProperties.Name="Checking quota"
+                                       Visibility="{Binding IsRefreshingWithData, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Grid.Column="1"
+                                       Text="&#xE7BA;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="9.5"
+                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,3.5,0"
+                                       Visibility="{Binding ShowProblemBadge, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Grid.Column="2"
+                                       Text="&#xE823;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="9"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,3,0"
+                                       Visibility="{Binding IsStale, Converter={StaticResource BoolToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UseStaleWarningColor}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource LowWarningBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Grid.Column="3"
+                                       Text="{Binding AgeText}"
+                                       FontSize="10"
+                                       FontWeight="Medium"
+                                       TextTrimming="CharacterEllipsis"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding HasAge, Converter={StaticResource BoolToVis}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding UseStaleWarningColor}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource LowWarningBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Uniform square ring tiles (up to three per row, wrapping cleanly if more) -->
+                    <ItemsControl Grid.Column="1"
+                                  ItemsSource="{Binding LimitRows}"
+                                  Opacity="{Binding LimitsOpacity}"
+                                  Visibility="{Binding HasLimits, Converter={StaticResource BoolToVis}}"
+                                  HorizontalAlignment="Right"
+                                  VerticalAlignment="Center"
+                                  Margin="{Binding TileRowsOuterMargin}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ItemsControl ItemsSource="{Binding}"
+                                              ItemTemplate="{StaticResource DashboardTileTemplate}"
+                                              HorizontalAlignment="Right"
+                                              Margin="{Binding DataContext.TileRowMargin, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Unavailable or loading message when there are no tiles -->
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="8,4,0,4"
+                                Visibility="{Binding HasMessage, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="&#xE72C;"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,5,0"
+                                   Visibility="{Binding IsLoadingWithoutData, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding MessageText}"
+                                   ToolTip="{Binding MessageText}"
+                                   FontSize="11.5"
+                                   LineStackingStrategy="BlockLineHeight"
+                                   LineHeight="16"
+                                   MaxHeight="33"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Right"
+                                   TextTrimming="CharacterEllipsis"
+                                   MaxWidth="196"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <Border Height="1"
+                        Background="{DynamicResource DividerBrush}"
+                        Margin="0,8,0,8"
                         Visibility="{Binding IsSeparatorVisible, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
         </DataTemplate>
@@ -327,47 +627,58 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="LayoutButton"
-                            Style="{StaticResource IconButtonStyle}"
-                            Click="OnLayoutClick"
-                            ToolTip="{Binding LayoutToggleTooltip}"
-                            AutomationProperties.Name="{Binding LayoutToggleTooltip}"
-                            Margin="0,0,4,0">
-                        <Grid Width="14" Height="14">
-                            <!-- Expanded: two stacked rows collapsing; compact: rows expanding -->
-                            <Path Data="M 2,3.5 L 12,3.5 M 2,7 L 12,7 M 2,10.5 L 12,10.5"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.35"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round">
-                                <Path.Style>
-                                    <Style TargetType="Path">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsCompact}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                            <Path Data="M 2.5,2 L 11.5,2 L 11.5,6 L 2.5,6 Z M 2.5,8 L 11.5,8 L 11.5,12 L 2.5,12 Z"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                  StrokeThickness="1.25"
-                                  StrokeLineJoin="Round">
-                                <Path.Style>
-                                    <Style TargetType="Path">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsCompact}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Path.Style>
-                            </Path>
-                        </Grid>
-                    </Button>
+                    <!-- Three-segment view switch: Cards, Dashboard, Compact -->
+                    <Border CornerRadius="7"
+                            Padding="2"
+                            Background="{DynamicResource SegmentedBgBrush}"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <ToggleButton x:Name="CardsViewButton"
+                                    Style="{StaticResource ViewModeSegmentStyle}"
+                                    Click="OnCardsClick"
+                                    ToolTip="Cards view"
+                                    AutomationProperties.Name="Cards view"
+                                    Margin="0,0,2,0">
+                                <Path Width="12" Height="12"
+                                      Data="M 1.5,1.5 H 10.5 V 5 H 1.5 Z M 1.5,7 H 10.5 V 10.5 H 1.5 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.2"
+                                      StrokeLineJoin="Round" />
+                            </ToggleButton>
+
+                            <ToggleButton x:Name="DashboardViewButton"
+                                    Style="{StaticResource ViewModeSegmentStyle}"
+                                    Click="OnDashboardClick"
+                                    ToolTip="Dashboard view"
+                                    AutomationProperties.Name="Dashboard view"
+                                    Margin="0,0,2,0">
+                                <Path Width="12" Height="12"
+                                      Data="M 1.5,1.5 H 5 V 5 H 1.5 Z M 7,1.5 H 10.5 V 5 H 7 Z M 1.5,7 H 5 V 10.5 H 1.5 Z M 7,7 H 10.5 V 10.5 H 7 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.2"
+                                      StrokeLineJoin="Round" />
+                            </ToggleButton>
+
+                            <ToggleButton x:Name="CompactViewButton"
+                                    Style="{StaticResource ViewModeSegmentStyle}"
+                                    Click="OnCompactClick"
+                                    ToolTip="Compact view"
+                                    AutomationProperties.Name="Compact view">
+                                <Path Width="12" Height="12"
+                                      Data="M 1.5,2.5 L 10.5,2.5 M 1.5,6 L 10.5,6 M 1.5,9.5 L 10.5,9.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                      StrokeThickness="1.3"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </ToggleButton>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Width="1"
+                            Height="14"
+                            Background="{DynamicResource DividerBrush}"
+                            VerticalAlignment="Center"
+                            Margin="6,0,6,0" />
 
                     <Button x:Name="RefreshButton"
                             Style="{StaticResource IconButtonStyle}"
@@ -436,16 +747,37 @@
                     <Button x:Name="OptionsButton"
                             Style="{StaticResource IconButtonStyle}"
                             Click="OnOptionsClick"
-                            ToolTip="Widget options"
-                            AutomationProperties.Name="Widget options">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
-                            <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                        </StackPanel>
+                            ToolTip="{Binding OptionsLabel}"
+                            AutomationProperties.Name="{Binding OptionsLabel}">
+                        <Grid Width="28" Height="28">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
+                                <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,2.2,0" />
+                                <Ellipse Width="2.6" Height="2.6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </StackPanel>
+                            <!-- Update available -->
+                            <Ellipse Width="5"
+                                     Height="5"
+                                     HorizontalAlignment="Right"
+                                     VerticalAlignment="Top"
+                                     Margin="0,5,5,0"
+                                     Visibility="{Binding HasPendingUpdate, Converter={StaticResource BoolToVis}}">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource {x:Static SystemColors.HighlightBrushKey}}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding MonochromeAccent}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource PrimaryTextBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                        </Grid>
                         <Button.ContextMenu>
                             <ContextMenu x:Name="OptionsMenu">
                                 <MenuItem Header="Settings..." InputGestureText="Ctrl+," Click="OnOpenSettingsClick" />
+                                <MenuItem Header="{Binding UpdateMenuTitle}" Click="OnCheckForUpdatesClick" />
                                 <Separator />
                                 <MenuItem Header="Quit t3quota" InputGestureText="Ctrl+Q" Click="OnQuitClick" />
                             </ContextMenu>
@@ -486,6 +818,16 @@
                     Visibility="{Binding ShowCompact, Converter={StaticResource BoolToVis}}">
                 <ItemsControl ItemsSource="{Binding CompactRows}" ItemTemplate="{StaticResource CompactRowTemplate}" />
             </Border>
+
+            <!-- Dashboard: sizes to content and scrolls once it exceeds MaxHeight -->
+            <ScrollViewer MaxHeight="524"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding ShowDashboard, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding DashboardRows}"
+                              ItemTemplate="{StaticResource DashboardRowTemplate}"
+                              Margin="14,12,14,12" />
+            </ScrollViewer>
 
             <!-- Provider cards: shown in full up to three providers -->
             <ItemsControl ItemsSource="{Binding Cards}"

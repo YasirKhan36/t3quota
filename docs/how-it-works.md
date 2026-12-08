@@ -15,15 +15,28 @@ Direct checks run at launch, when you open the popover (if the last check is mor
 
 Claude works without T3 Code installed. Codex and Gemini do too, if the `codex` and `agy` command-line tools are installed and signed in.
 
-## Compact view
+## Views
 
-The button next to refresh switches between the detailed cards and a compact view with one line per provider and no bars. Hover a line to see every limit, its reset time, and where the numbers came from. Up to three providers show in full without scrolling; with more, the detailed view scrolls.
+A three-way switch next to refresh switches between layouts. t3quota remembers the view you last picked.
+
+- **Cards** shows a detailed card per provider with its check age, plus a progress bar, exact percent, and reset time for each window.
+- **Dashboard** shows one horizontal row per provider with uniform ring tiles on the right — each showing its remaining percent, label, and reset countdown — and quiet per-provider freshness on the left (omitted while fresh). Hover a tile for its exact reset clock time, or a provider name for its check source and age.
+- **Compact** shows one line per provider with no bars, numbers aligned on the right. Hover a line to see every limit, its reset time, and where the numbers came from.
+
+Up to three providers show in full without scrolling in Cards view; in Dashboard view, macOS scrolls past five providers and Windows scrolls once the list exceeds the flyout height.
 
 ## How old the numbers are
 
 Each card shows when its numbers were checked. After 15 minutes the card fades its bars and says so. For numbers from T3, that usually means T3 Code isn't running or hasn't checked in a while. Once a limit's reset time passes, the card shows it as full until new numbers arrive. If a check fails, the card keeps the last good numbers and shows the error next to them.
 
 With several accounts for one provider and the account setting on Automatic, t3quota shows T3's default instance when it has data, and otherwise the first account by name. Choose an account in Settings to pin one.
+
+## Updates
+
+Use **… → Check for Updates…** or **Settings → Updates** to check for a newer release, or keep **Check for updates automatically** on to check in the background (installation always asks first):
+
+- **macOS:** Release builds with Sparkle signing configured embed Sparkle 2 and verify an EdDSA-signed `appcast.xml` and archive before replacing the app and relaunching. Builds without Sparkle configuration link directly to GitHub Releases.
+- **Windows:** Standalone installs check GitHub Releases, check the downloaded `.zip` against the release's `SHA256SUMS.txt` for download integrity, swap `t3quota.exe` after exit with rollback on failure, and relaunch. Scoop and Winget installs detect their package manager and give the matching `scoop update t3quota` or `winget upgrade YasirKhan36.t3quota` command instead.
 
 ## When something looks off
 

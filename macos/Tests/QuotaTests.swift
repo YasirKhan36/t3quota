@@ -90,6 +90,28 @@ private func testResetAndAgeLabels() {
     check(Staleness.ageLabel(since: now.addingTimeInterval(-20), at: now) == "Checked just now", "just now")
     check(Staleness.ageLabel(since: now.addingTimeInterval(-7 * 60), at: now) == "Checked 7 min ago", "minutes")
     check(Staleness.ageLabel(since: now.addingTimeInterval(-3 * 3600), at: now) == "Checked 3 hr ago", "hours")
+    check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-45), at: now) == nil, "fresh age is omitted on dashboard")
+    check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-7 * 60), at: now) == "7m", "short minutes")
+    check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-3 * 3600), at: now) == "3h", "short hours")
+    check(Staleness.shortAgeLabel(since: now.addingTimeInterval(-48 * 3600), at: now) == "2d", "short days")
+    check(past.shortResetLabel(at: now) == "Reset", "past short reset")
+    let countdowns: [(TimeInterval, String)] = [
+        (35 * 60, "Resets in 35m"),
+        (3590, "Resets in 59m"),
+        (2 * 3600, "Resets in 2h"),
+        (100 * 60, "Resets in 1h 40m"),
+        (3 * 3600 + 15 * 60, "Resets in 3h 15m"),
+        (23.8 * 3600, "Resets in 23h 48m"),
+        (72 * 3600, "Resets in 3d"),
+        (4 * 86400 - 60, "Resets in 3d 23h"),
+        (30, "Resets in 1m"),
+    ]
+    for (seconds, expected) in countdowns {
+        let limit = Limit(id: "w", label: "Weekly", remaining: 50, resets: now.addingTimeInterval(seconds))
+        check(limit.shortResetLabel(at: now) == expected, "short reset after \(seconds) seconds is \(expected)")
+    }
+    check(Limit(id: "n", label: "Pro", remaining: 100, resets: nil).shortResetLabel(at: now) == "Reset unknown", "missing reset shows unknown short label")
+    check(Limit(id: "n", label: "Pro", remaining: 100, resets: nil).resetLabel(at: now) == "Reset time unavailable", "missing reset shows unavailable full label")
     let snapshot = Snapshot(checked: now.addingTimeInterval(-16 * 60), limits: [future])
     check(Staleness.isStale(snapshot, at: now), "16 minutes is stale")
     check(!Staleness.isStale(Snapshot(checked: now.addingTimeInterval(-60), limits: [future]), at: now), "1 minute is fresh")
@@ -271,6 +293,29 @@ private func snapshot(_ remaining: Double, checked: Date = .now) -> Snapshot {
     check(!store.isRefreshing, "cancelling clears the refreshing state")
 }
 
+@MainActor private func testViewModeAndMigration() {
+    let legacy = freshDefaults()
+    legacy.set(true, forKey: "CompactLayout")
+    check(WidgetSettings.load(from: legacy).viewMode == .compact, "the 1.1.0 compact flag loads as the compact view")
+
+    let defaults = freshDefaults()
+    let store = QuotaStore(settings: WidgetSettings.load(from: defaults), defaults: defaults, readers: [:])
+    check(store.settings.viewMode == .cards, "cards are the default view")
+    store.setViewMode(.dashboard)
+    check(store.settings.viewMode == .dashboard, "the dashboard can be chosen")
+    store.setViewMode(.compact)
+    check(WidgetSettings.load(from: defaults).viewMode == .compact, "the view mode is saved")
+
+    check(Limit(id: "5h", label: "5-hour limit", remaining: 1, resets: nil).name == "5-hour", "tile names drop ' limit'")
+    check(Limit(id: "o", label: "Weekly (Opus)", remaining: 1, resets: nil).name == "Opus", "tile names extract parenthetical model qualifiers")
+    check(Limit(id: "w", label: "Weekly", remaining: 1, resets: nil).name == "Weekly", "plain labels are kept")
+
+    legacy.set(QuotaViewMode.dashboard.rawValue, forKey: "ViewMode")
+    WidgetSettings.load(from: legacy).save(to: legacy)
+    check(legacy.object(forKey: "CompactLayout") == nil, "saving drops the legacy compact flag")
+    check(WidgetSettings.load(from: legacy).viewMode == .dashboard, "the saved view mode wins over the legacy flag")
+}
+
 @main struct QuotaTests {
     @MainActor static func main() async {
         do { try testSharedFixtures() } catch { check(false, "fixtures: \(error)") }
@@ -281,6 +326,7 @@ private func snapshot(_ remaining: Double, checked: Date = .now) -> Snapshot {
         await testStoreQueuesManualRefresh()
         await testLiveAndCacheComposition()
         await testSettingsChangeDropsInFlightResult()
+        testViewModeAndMigration()
         print("\(passes) checks passed, \(failures) failed")
         exit(failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE)
     }

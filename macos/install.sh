@@ -9,6 +9,8 @@ bundle_id="local.t3quota"
 mode="install"
 target_dir="$HOME/Applications"
 dmg_output=""
+dmg_source=""
+sparkle=false
 open_after=true
 
 usage() {
@@ -18,7 +20,9 @@ Usage: bash macos/install.sh [options]
 Options:
   --applications      Install or uninstall in /Applications instead of ~/Applications
   --no-open           Install without launching the tool afterwards
+  --sparkle           Embed Sparkle when building from source
   --dmg [path.dmg]    Build a universal (Apple Silicon + Intel) drag-to-Applications DMG
+  --from <path.app>   Package an existing verified .app bundle when using --dmg
   --uninstall         Quit and remove the installed t3quota.app
   -h, --help          Show this help
 USAGE
@@ -34,6 +38,10 @@ while [[ $# -gt 0 ]]; do
             open_after=false
             shift
             ;;
+        --sparkle)
+            sparkle=true
+            shift
+            ;;
         --dmg)
             mode="dmg"
             if [[ $# -gt 1 && "$2" != --* ]]; then
@@ -41,6 +49,14 @@ while [[ $# -gt 0 ]]; do
                 shift
             fi
             shift
+            ;;
+        --from)
+            if [[ $# -lt 2 ]]; then
+                printf 'Missing value for --from\n' >&2
+                exit 1
+            fi
+            dmg_source="$2"
+            shift 2
             ;;
         --uninstall)
             mode="uninstall"
@@ -72,7 +88,9 @@ case "$mode" in
     install)
         bundle="$target_dir/t3quota.app"
         quit_running
-        bash build.sh "$bundle"
+        build_flags=()
+        if [[ "$sparkle" == true ]]; then build_flags+=(--sparkle); fi
+        bash build.sh ${build_flags[@]+"${build_flags[@]}"} "$bundle"
         if [[ "$open_after" == true ]]; then
             open "$bundle"
             printf 'Opened %s\n' "$bundle"
@@ -109,7 +127,18 @@ case "$mode" in
         stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/t3quota-dmg.XXXXXX")"
         trap 'rm -rf "$stage_dir"' EXIT
 
-        bash build.sh --universal "$stage_dir/t3quota.app"
+        if [[ -n "$dmg_source" ]]; then
+            if [[ "$dmg_source" != /* ]]; then dmg_source="$caller_pwd/$dmg_source"; fi
+            if [[ ! -d "$dmg_source" ]]; then
+                printf 'App bundle not found: %s\n' "$dmg_source" >&2
+                exit 1
+            fi
+            ditto "$dmg_source" "$stage_dir/t3quota.app"
+        else
+            build_flags=(--universal)
+            if [[ "$sparkle" == true ]]; then build_flags+=(--sparkle); fi
+            bash build.sh "${build_flags[@]}" "$stage_dir/t3quota.app"
+        fi
         ln -s /Applications "$stage_dir/Applications"
         rm -f "$dmg_path"
         hdiutil create \

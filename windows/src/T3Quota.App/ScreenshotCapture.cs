@@ -79,6 +79,8 @@ internal static class ScreenshotCapture
                 readers: new Dictionary<Provider, ILiveReader>(),
                 initialSettings: settings);
             using var model = new QuotaViewModel(quotaStore, themeManager);
+            // Rebuild on theme switches like the running app does, so provider colors follow the theme.
+            themeManager.ThemeChanged += model.OnThemeUpdated;
             var sampleStatuses = new Dictionary<Provider, ProviderStatus>();
             foreach (var (provider, snapshot) in sampleSnapshots)
                 sampleStatuses[provider] = new ProviderStatus(snapshot, QuotaSource.Live, null, false);
@@ -107,11 +109,38 @@ internal static class ScreenshotCapture
             await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-light.png"));
 
-            quotaStore.ToggleCompactLayout();
+            quotaStore.SetViewMode(QuotaViewMode.Dashboard);
+            await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-light.png"));
+
             themeManager.Apply(AppearancePreference.Dark, app);
             await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-dark.png"));
+
+            quotaStore.SetViewMode(QuotaViewMode.Compact);
+            await WaitForRenderAsync();
             SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-compact-dark.png"));
-            quotaStore.ToggleCompactLayout();
+
+            var denseNow = DateTimeOffset.Now;
+            var denseSnapshot = new Snapshot(
+                denseNow.AddMinutes(-2),
+                new[]
+                {
+                    new Limit("mo", "Monthly", 63, denseNow.AddDays(4).AddMinutes(-1)),
+                    new Limit("5h", "5-hour limit", 22, denseNow.AddHours(12).AddMinutes(59).AddSeconds(30)),
+                    new Limit("wk", "Weekly (Opus)", 76, denseNow.AddHours(23).AddMinutes(48).AddSeconds(30))
+                });
+            model.LoadSampleStatusesForPreview(
+                new[] { Provider.Muse },
+                new Dictionary<Provider, ProviderStatus>
+                {
+                    [Provider.Muse] = new ProviderStatus(denseSnapshot, QuotaSource.T3Cache, null, false)
+                });
+            quotaStore.SetViewMode(QuotaViewMode.Dashboard);
+            await WaitForRenderAsync();
+            SaveVisualPng(flyout, Path.Combine(outputDir, "flyout-dashboard-dense-dark.png"));
+
+            quotaStore.SetViewMode(QuotaViewMode.Cards);
             flyout.Close();
 
             // Capture Settings in Dark
@@ -206,7 +235,17 @@ internal static class ScreenshotCapture
         {
             var bg = window.Background ?? Brushes.Transparent;
             dc.DrawRectangle(bg, null, new Rect(0, 0, width, height));
-            dc.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, width, height));
+            // Draw the content 1:1 from its layout box. A default VisualBrush stretches the content's drawn
+            // bounds to fill the rectangle, which blurs and misplaces a capture taken mid-relayout.
+            var brush = new VisualBrush(content)
+            {
+                Stretch = Stretch.None,
+                AlignmentX = AlignmentX.Left,
+                AlignmentY = AlignmentY.Top,
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = new Rect(0, 0, width, height)
+            };
+            dc.DrawRectangle(brush, null, new Rect(0, 0, width, height));
         }
 
         rtb.Render(visual);

@@ -6,7 +6,8 @@ param(
     [string]$Configuration = "Release",
     [string]$OutputDir = "",
     [switch]$FrameworkDependent,
-    [string]$ZipPath = ""
+    [string]$ZipPath = "",
+    [string]$InformationalVersion = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,6 +39,10 @@ $publishArgs = @(
     "-p:DebugType=None",
     "-p:DebugSymbols=false"
 )
+
+if (-not [string]::IsNullOrWhiteSpace($InformationalVersion)) {
+    $publishArgs += @("-p:InformationalVersion=$InformationalVersion")
+}
 
 if ($FrameworkDependent) {
     $publishArgs += @("--self-contained", "false")

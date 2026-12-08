@@ -20,7 +20,8 @@ def parse_checksums(path: Path) -> dict[str, str]:
     return checksums
 
 
-def render_homebrew_cask(version: str, macos_zip_sha: str) -> str:
+def render_homebrew_cask(version: str, macos_zip_sha: str, auto_updates: bool = False) -> str:
+    auto_updates_line = "  auto_updates true\n" if auto_updates else ""
     return (
         'cask "t3quota" do\n'
         f'  version "{version}"\n'
@@ -31,6 +32,7 @@ def render_homebrew_cask(version: str, macos_zip_sha: str) -> str:
         '  desc "Menu-bar quota monitor for T3 Code"\n'
         f'  homepage "https://github.com/{REPO}"\n'
         "\n"
+        f"{auto_updates_line}"
         '  depends_on macos: ">= :sonoma"\n'
         "\n"
         '  app "t3quota.app"\n'
@@ -154,6 +156,11 @@ def main() -> None:
     parser.add_argument("--cask-out", type=Path, default=Path("Casks/t3quota.rb"))
     parser.add_argument("--scoop-out", type=Path, default=Path("bucket/t3quota.json"))
     parser.add_argument("--winget-dir", type=Path, default=None)
+    parser.add_argument(
+        "--auto-updates",
+        action="store_true",
+        help="Emit `auto_updates true` in the Homebrew Cask (use only when the release ships Sparkle appcast.xml).",
+    )
     args = parser.parse_args()
 
     version = args.version.removeprefix("v")
@@ -172,7 +179,7 @@ def main() -> None:
 
     args.cask_out.parent.mkdir(parents=True, exist_ok=True)
     args.cask_out.write_text(
-        render_homebrew_cask(version, checksums[macos_asset]),
+        render_homebrew_cask(version, checksums[macos_asset], auto_updates=args.auto_updates),
         encoding="utf-8",
     )
 

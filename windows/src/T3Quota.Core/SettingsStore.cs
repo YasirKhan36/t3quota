@@ -31,8 +31,20 @@ public sealed class SettingsStore
         [JsonPropertyName("checkProvidersDirectly")]
         public bool? CheckProvidersDirectly { get; set; }
 
+        [JsonPropertyName("checkForUpdatesAutomatically")]
+        public bool? CheckForUpdatesAutomatically { get; set; }
+
+        [JsonPropertyName("lastUpdateCheckUtc")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LastUpdateCheckUtc { get; set; }
+
+        [JsonPropertyName("viewMode")]
+        public string? ViewMode { get; set; }
+
+        /// <summary>How 1.1.0 stored the compact view. Read once to migrate, never written.</summary>
         [JsonPropertyName("compactLayout")]
-        public bool CompactLayout { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? CompactLayout { get; set; }
 
         [JsonPropertyName("hasShownFlyout")]
         public bool HasShownFlyout { get; set; }
@@ -63,8 +75,13 @@ public sealed class SettingsStore
             T3Home = TextHelpers.NonEmpty(doc?.T3Home),
             MonochromeAccent = doc?.MonochromeAccent ?? false,
             CheckProvidersDirectly = doc?.CheckProvidersDirectly ?? true,
-            CompactLayout = doc?.CompactLayout ?? false
+            CheckForUpdatesAutomatically = doc?.CheckForUpdatesAutomatically ?? true
         };
+
+        if (QuotaViewModeExtensions.TryParse(doc?.ViewMode, out var viewMode))
+            settings.ViewMode = viewMode;
+        else if (doc?.CompactLayout == true)
+            settings.ViewMode = QuotaViewMode.Compact;
 
         if (doc?.Instances is not null)
         {
@@ -115,7 +132,9 @@ public sealed class SettingsStore
             Appearance = settings.Appearance.ToStorageValue(),
             MonochromeAccent = settings.MonochromeAccent,
             CheckProvidersDirectly = settings.CheckProvidersDirectly,
-            CompactLayout = settings.CompactLayout,
+            CheckForUpdatesAutomatically = settings.CheckForUpdatesAutomatically,
+            LastUpdateCheckUtc = existing?.LastUpdateCheckUtc,
+            ViewMode = settings.ViewMode.ToStorageValue(),
             HasShownFlyout = existing?.HasShownFlyout ?? false
         };
 
@@ -129,6 +148,16 @@ public sealed class SettingsStore
         var doc = ReadDocument() ?? new PersistedDocument();
         if (doc.HasShownFlyout) return;
         doc.HasShownFlyout = true;
+        WriteDocument(doc);
+    }
+
+    public DateTimeOffset? GetLastUpdateCheckUtc() =>
+        TextHelpers.ParseIso8601(ReadDocument()?.LastUpdateCheckUtc);
+
+    public void RecordUpdateCheckUtc(DateTimeOffset checkedAtUtc)
+    {
+        var doc = ReadDocument() ?? new PersistedDocument();
+        doc.LastUpdateCheckUtc = checkedAtUtc.ToUniversalTime().ToString("O");
         WriteDocument(doc);
     }
 

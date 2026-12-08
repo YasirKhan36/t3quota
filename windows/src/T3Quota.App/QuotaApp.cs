@@ -13,12 +13,15 @@ internal sealed class QuotaApp : Application
 {
     private readonly bool _openSettingsOnStartup;
     private readonly string? _screenshotOutputDir;
+    private readonly string? _cleanupStageDir;
     private readonly SettingsStore _settingsStore;
     private readonly ThemeManager _themeManager;
     private readonly QuotaStore _store;
     private readonly QuotaViewModel _model;
+    private readonly UpdateController _updates;
 
     private Forms.NotifyIcon? _trayIcon;
+    private Forms.ToolStripMenuItem? _trayUpdateItem;
     private Drawing.Icon? _currentTrayIcon;
     private FlyoutWindow? _flyout;
     private SettingsWindow? _settingsWindow;
@@ -30,16 +33,25 @@ internal sealed class QuotaApp : Application
     private RegisteredWaitHandle? _activateRegistration;
     private RegisteredWaitHandle? _settingsRegistration;
 
-    public QuotaApp(bool openSettingsOnStartup, string? screenshotOutputDir = null)
+    public QuotaApp(
+        bool openSettingsOnStartup,
+        string? screenshotOutputDir = null,
+        string? cleanupStageDir = null)
     {
         _openSettingsOnStartup = openSettingsOnStartup;
         _screenshotOutputDir = screenshotOutputDir;
+        _cleanupStageDir = cleanupStageDir;
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         _settingsStore = new SettingsStore();
         _themeManager = new ThemeManager();
         _store = new QuotaStore(_settingsStore);
         _model = new QuotaViewModel(_store, _themeManager);
+        _updates = new UpdateController(
+            _settingsStore,
+            Dispatcher,
+            QuitApplication,
+            OnBackgroundUpdateFound);
     }
 
     private AppearancePreference ActiveAppearance =>
@@ -77,14 +89,22 @@ internal sealed class QuotaApp : Application
         _themeManager.ThemeChanged += OnThemeChanged;
         _model.StatusUpdated += UpdateTrayIcon;
 
-        _flyout = new FlyoutWindow(_model, _themeManager, OpenSettings, QuitApplication);
+        _flyout = new FlyoutWindow(_model, _themeManager, OpenSettings, QuitApplication, checkForUpdates: CheckForUpdates);
 
         InitializeTrayIcon();
         RegisterSingleInstanceHandlers();
 
         _store.Start();
+        if (_cleanupStageDir is not null)
+            UpdateController.ScheduleStageCleanup(_cleanupStageDir);
+        _updates.StateChanged += OnUpdateStateChanged;
+        _updates.StartBackgroundCheckIfDue(_model.Settings.CheckForUpdatesAutomatically);
         _tickTimer = new DispatcherTimer { Interval = QuotaStore.Timing.Tick };
-        _tickTimer.Tick += (_, _) => _store.Tick();
+        _tickTimer.Tick += (_, _) =>
+        {
+            _store.Tick();
+            _updates.StartBackgroundCheckIfDue(_model.Settings.CheckForUpdatesAutomatically, TimeSpan.Zero);
+        };
         _tickTimer.Start();
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
@@ -126,6 +146,7 @@ internal sealed class QuotaApp : Application
         _currentTrayIcon = null;
 
         _model.Dispose();
+        _updates.Stop();
         _store.Dispose();
         _themeManager.Dispose();
 
@@ -149,11 +170,14 @@ internal sealed class QuotaApp : Application
         });
         var settingsItem = new Forms.ToolStripMenuItem("Settings...");
         settingsItem.Click += (_, _) => Dispatcher.BeginInvoke(OpenSettings);
+        _trayUpdateItem = new Forms.ToolStripMenuItem(_model.UpdateMenuTitle);
+        _trayUpdateItem.Click += (_, _) => Dispatcher.BeginInvoke(CheckForUpdates);
         var quitItem = new Forms.ToolStripMenuItem("Quit t3quota");
         quitItem.Click += (_, _) => Dispatcher.BeginInvoke(QuitApplication);
 
         contextMenu.Items.Add(refreshItem);
         contextMenu.Items.Add(settingsItem);
+        contextMenu.Items.Add(_trayUpdateItem);
         contextMenu.Items.Add(new Forms.ToolStripSeparator());
         contextMenu.Items.Add(quitItem);
 
@@ -163,7 +187,31 @@ internal sealed class QuotaApp : Application
             ContextMenuStrip = contextMenu
         };
         _trayIcon.MouseUp += OnTrayIconMouseUp;
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.BeginInvoke(CheckForUpdates);
         UpdateTrayIcon();
+    }
+
+    private void CheckForUpdates()
+    {
+        _flyout?.Dismiss();
+        _ = _updates.CheckInteractivelyAsync(_settingsWindow);
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        _model.PendingUpdateVersion = _updates.AvailableUpdate?.Version.ToString(3);
+        if (_trayUpdateItem is not null)
+            _trayUpdateItem.Text = _model.UpdateMenuTitle;
+    }
+
+    private void OnBackgroundUpdateFound(ReleaseUpdateInfo update)
+    {
+        if (_trayIcon is null) return;
+        _trayIcon.ShowBalloonTip(
+            5000,
+            $"t3quota {update.Tag} is available",
+            "Click here or open Settings to install the update.",
+            Forms.ToolTipIcon.Info);
     }
 
     private void OnTrayIconMouseUp(object? sender, Forms.MouseEventArgs e)
@@ -253,6 +301,8 @@ internal sealed class QuotaApp : Application
             },
             onSave: updatedSettings =>
             {
+                // Settings doesn't edit the view, so keep one picked in the flyout while this window was open.
+                updatedSettings.ViewMode = _model.Settings.ViewMode;
                 _previewAppearance = null;
                 _model.ClearAppearancePreview();
                 _model.Apply(updatedSettings);
@@ -265,7 +315,8 @@ internal sealed class QuotaApp : Application
                 _model.ClearAppearancePreview();
                 _themeManager.Apply(_model.Settings.Appearance, this);
                 UpdateTrayIcon();
-            });
+            },
+            updates: _updates);
 
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;

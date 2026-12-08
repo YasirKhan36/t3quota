@@ -46,15 +46,16 @@ extension AppearancePreference {
 
 struct QuotaView: View {
     @ObservedObject var model: QuotaStore
+    @ObservedObject var updates: QuotaUpdates
     let openSettings: () -> Void
     let quit: () -> Void
     @State private var listHeight: CGFloat = 380
     @State private var hoveredRefresh = false
-    @State private var hoveredLayout = false
     @State private var hoveredOptions = false
 
-    /// Up to this many detailed cards show in full; more scroll.
+    /// Up to this many providers show in full without scrolling.
     private static let unscrolledCardLimit = 3
+    private static let unscrolledDashboardLimit = 5
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -70,17 +71,12 @@ struct QuotaView: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
-                    Button {
-                        withAnimation(.snappy(duration: 0.2)) { model.toggleCompactLayout() }
-                    } label: {
-                        Image(systemName: model.settings.compactLayout
-                              ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
-                            .modifier(QuotaIconButtonChrome(isHovered: hoveredLayout, isDisabled: false))
+                    QuotaViewModePicker(selection: model.settings.viewMode) { mode in
+                        withAnimation(.snappy(duration: 0.2)) { model.setViewMode(mode) }
                     }
-                    .buttonStyle(.borderless)
-                    .onHover { hoveredLayout = $0 }
-                    .accessibilityLabel(model.settings.compactLayout ? "Show details" : "Show compact view")
-                    .help(model.settings.compactLayout ? "Show details" : "Show compact view")
+                    Divider()
+                        .frame(height: 14)
+                        .padding(.horizontal, 2)
 
                     Button {
                         model.refresh()
@@ -104,20 +100,35 @@ struct QuotaView: View {
                     Menu {
                         Button("Settings…", action: openSettings)
                             .keyboardShortcut(",", modifiers: .command)
+                        if updates.isConfigured {
+                            Button(updates.checkMenuTitle) { updates.check() }
+                                .disabled(!updates.canCheck)
+                        } else {
+                            Button("View Releases…") { updates.openReleases() }
+                        }
                         Divider()
                         Button("Quit t3quota", action: quit)
                             .keyboardShortcut("q", modifiers: .command)
                     } label: {
                         Image(systemName: "ellipsis")
                             .modifier(QuotaIconButtonChrome(isHovered: hoveredOptions, isDisabled: false))
+                            .overlay(alignment: .topTrailing) {
+                                if updates.pendingUpdateVersion != nil {
+                                    Circle()
+                                        .fill(model.monochromeAccent ? Color.primary : Color.accentColor)
+                                        .frame(width: 5, height: 5)
+                                        .offset(x: -2, y: 2)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                     }
                     .menuStyle(.button)
                     .buttonStyle(.borderless)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .onHover { hoveredOptions = $0 }
-                    .accessibilityLabel("Widget options")
-                    .help("Widget options")
+                    .accessibilityLabel(optionsLabel)
+                    .help(optionsLabel)
                 }
             }
             .padding(.horizontal, QuotaLayout.inset)
@@ -143,33 +154,59 @@ struct QuotaView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 26)
                 .padding(.horizontal, QuotaLayout.inset)
-            } else if model.settings.compactLayout {
-                QuotaCompactList(
-                    providers: model.visibleProviders,
-                    statuses: model.statuses,
-                    now: model.now,
-                    monochrome: model.monochromeAccent
-                )
-                .padding(QuotaLayout.inset)
-            } else if model.visibleProviders.count <= Self.unscrolledCardLimit {
-                providerCards
             } else {
-                ScrollView {
-                    providerCards
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+                switch model.settings.viewMode {
+                case .cards:
+                    scrollingPast(limit: Self.unscrolledCardLimit) { providerCards }
+                case .compact:
+                    QuotaCompactList(
+                        providers: model.visibleProviders,
+                        statuses: model.statuses,
+                        now: model.now,
+                        monochrome: model.monochromeAccent
+                    )
+                    .padding(QuotaLayout.inset)
+                case .dashboard:
+                    scrollingPast(limit: Self.unscrolledDashboardLimit) { dashboard }
                 }
-                .scrollIndicators(.automatic)
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(listHeight, QuotaLayout.popoverMaxListHeight))
             }
         }
         .frame(width: QuotaLayout.popoverWidth)
         .fixedSize(horizontal: false, vertical: true)
         .onDisappear {
             hoveredRefresh = false
-            hoveredLayout = false
             hoveredOptions = false
         }
+    }
+
+    private var optionsLabel: String {
+        updates.pendingUpdateVersion.map { "Widget options (update \($0) available)" } ?? "Widget options"
+    }
+
+    /// Shows `content` in full up to `limit` providers and scrolls it beyond that.
+    @ViewBuilder
+    private func scrollingPast<Content: View>(limit: Int, @ViewBuilder _ content: () -> Content) -> some View {
+        if model.visibleProviders.count <= limit {
+            content()
+        } else {
+            ScrollView {
+                content()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
+            }
+            .scrollIndicators(.automatic)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(listHeight, QuotaLayout.popoverMaxListHeight))
+        }
+    }
+
+    private var dashboard: some View {
+        QuotaDashboardGrid(
+            providers: model.visibleProviders,
+            statuses: model.statuses,
+            now: model.now,
+            monochrome: model.monochromeAccent
+        )
+        .padding(QuotaLayout.inset)
     }
 
     private var providerCards: some View {
@@ -192,6 +229,9 @@ struct SettingsView: View {
     @State private var installation: T3Installation
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
     @State private var loginItemError: String?
+    /// Applied on Save with the rest of the draft, so Cancel leaves Sparkle's setting alone.
+    @State private var checksAutomatically: Bool
+    @ObservedObject var updates: QuotaUpdates
     let onPreviewChange: (AppearancePreference, Bool) -> Void
     let save: (WidgetSettings) -> Void
     let cancel: () -> Void
@@ -199,12 +239,15 @@ struct SettingsView: View {
 
     init(
         draft: WidgetSettings,
+        updates: QuotaUpdates,
         onPreviewChange: @escaping (AppearancePreference, Bool) -> Void,
         save: @escaping (WidgetSettings) -> Void,
         cancel: @escaping () -> Void
     ) {
         _draft = State(initialValue: draft)
         _installation = State(initialValue: T3Installation(settings: draft))
+        self.updates = updates
+        _checksAutomatically = State(initialValue: updates.checksAutomatically)
         self.onPreviewChange = onPreviewChange
         self.save = save
         self.cancel = cancel
@@ -310,6 +353,55 @@ struct SettingsView: View {
                         }
                     }
 
+                    QuotaSettingsSection(title: "Updates") {
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("t3quota \(updates.version)")
+                                Text(updates.pendingUpdateVersion.map { "Update available: v\($0)" }
+                                     ?? (updates.isConfigured
+                                         ? "Signed updates from GitHub Releases"
+                                         : "Built from source; check GitHub Releases for prebuilt updates."))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if updates.isConfigured {
+                                Button(updates.checkMenuTitle) { updates.check() }
+                                    .disabled(!updates.canCheck)
+                                    .fixedSize()
+                            } else {
+                                Button("View Releases…") { updates.openReleases() }
+                                    .fixedSize()
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+
+                        if updates.isConfigured {
+                            Divider()
+                                .padding(.leading, 14)
+
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Check for updates automatically")
+                                    Text("Look for new signed releases in the background; installation always asks first.")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                Toggle("Check for updates automatically", isOn: $checksAutomatically)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 11)
+                        }
+                    }
+
                     QuotaSettingsSection(title: "T3 Code") {
                         HStack(alignment: .center, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -392,6 +484,9 @@ struct SettingsView: View {
                 launchAtLogin = LaunchAtLogin.isEnabled
                 return
             }
+        }
+        if updates.isConfigured && checksAutomatically != updates.checksAutomatically {
+            updates.setChecksAutomatically(checksAutomatically)
         }
         save(draft)
     }
@@ -477,6 +572,7 @@ struct SettingsView: View {
 
 @MainActor final class WidgetApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store = QuotaStore()
+    private let updates = QuotaUpdates()
     private var statusItem: StatusItemController?
     private var settingsWindow: NSWindow?
     private var previewAppearance: AppearancePreference?
@@ -486,9 +582,11 @@ struct SettingsView: View {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        updates.start()
         configureMainMenu()
         let hostingController = NSHostingController(rootView: QuotaView(
             model: store,
+            updates: updates,
             openSettings: { [weak self] in self?.openSettings() },
             quit: { NSApp.terminate(nil) }
         ))
@@ -547,6 +645,7 @@ struct SettingsView: View {
         let appMenu = NSMenu()
         let settingsItem = appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
+        updates.addMenuItem(to: appMenu)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit t3quota", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
@@ -587,6 +686,7 @@ struct SettingsView: View {
         window.delegate = self
         let hosting = NSHostingController(rootView: SettingsView(
             draft: store.settings,
+            updates: updates,
             onPreviewChange: { [weak self] appearance, monochromeAccent in
                 guard let self else { return }
                 self.previewAppearance = appearance
@@ -595,6 +695,9 @@ struct SettingsView: View {
             },
             save: { [weak self, weak window] settings in
                 guard let self else { return }
+                // Settings doesn't edit the view, so keep one picked in the popover while this window was open.
+                var settings = settings
+                settings.viewMode = self.store.settings.viewMode
                 self.previewAppearance = nil
                 self.store.clearAppearancePreview()
                 self.store.apply(settings)

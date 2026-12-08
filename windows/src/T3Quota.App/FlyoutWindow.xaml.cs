@@ -16,6 +16,7 @@ internal partial class FlyoutWindow : Window
     private readonly ThemeManager _themeManager;
     private readonly Action _openSettings;
     private readonly Action _quit;
+    private readonly Action? _checkForUpdates;
     private readonly bool _dismissOnDeactivate;
 
     private NativeMethods.POINT? _lastAnchor;
@@ -28,13 +29,15 @@ internal partial class FlyoutWindow : Window
         ThemeManager themeManager,
         Action openSettings,
         Action quit,
-        bool dismissOnDeactivate = true)
+        bool dismissOnDeactivate = true,
+        Action? checkForUpdates = null)
     {
         InitializeComponent();
         _model = model;
         _themeManager = themeManager;
         _openSettings = openSettings;
         _quit = quit;
+        _checkForUpdates = checkForUpdates;
         _dismissOnDeactivate = dismissOnDeactivate;
         DataContext = _model;
 
@@ -45,6 +48,7 @@ internal partial class FlyoutWindow : Window
         {
             _foregroundWatch.Stop();
             _model.StatusUpdated -= RedrawHeaderGauge;
+            _model.StatusUpdated -= SyncViewModeButtons;
             _themeManager.ThemeChanged -= RedrawHeaderGauge;
         };
         // Deactivated doesn't always fire (e.g. when another app takes focus while the
@@ -55,9 +59,20 @@ internal partial class FlyoutWindow : Window
         OptionsMenu.Opened += (_, _) => _isOptionsMenuOpen = true;
         OptionsMenu.Closed += (_, _) => _isOptionsMenuOpen = false;
         _model.StatusUpdated += RedrawHeaderGauge;
+        _model.StatusUpdated += SyncViewModeButtons;
         _themeManager.ThemeChanged += RedrawHeaderGauge;
 
         RedrawHeaderGauge();
+        SyncViewModeButtons();
+    }
+
+    /// <summary>Checks the segment for the current view. Set from code because a click toggles a ToggleButton
+    /// itself, and pressing the selected segment must leave it selected.</summary>
+    private void SyncViewModeButtons()
+    {
+        CardsViewButton.IsChecked = _model.IsCards;
+        DashboardViewButton.IsChecked = _model.IsDashboard;
+        CompactViewButton.IsChecked = _model.IsCompact;
     }
 
     public bool WasDismissedRecently =>
@@ -141,13 +156,27 @@ internal partial class FlyoutWindow : Window
         _model.Refresh();
     }
 
-    private void OnLayoutClick(object sender, RoutedEventArgs e)
+    private void OnCardsClick(object sender, RoutedEventArgs e)
     {
-        _model.ToggleCompactLayout();
+        _model.SetViewMode(QuotaViewMode.Cards);
+        SyncViewModeButtons();
+    }
+
+    private void OnDashboardClick(object sender, RoutedEventArgs e)
+    {
+        _model.SetViewMode(QuotaViewMode.Dashboard);
+        SyncViewModeButtons();
+    }
+
+    private void OnCompactClick(object sender, RoutedEventArgs e)
+    {
+        _model.SetViewMode(QuotaViewMode.Compact);
+        SyncViewModeButtons();
     }
 
     private void OnOptionsClick(object sender, RoutedEventArgs e)
     {
+        OptionsMenu.DataContext = _model;
         OptionsMenu.PlacementTarget = OptionsButton;
         OptionsMenu.Placement = PlacementMode.Bottom;
         OptionsMenu.IsOpen = true;
@@ -157,6 +186,12 @@ internal partial class FlyoutWindow : Window
     {
         Dismiss();
         _openSettings();
+    }
+
+    private void OnCheckForUpdatesClick(object sender, RoutedEventArgs e)
+    {
+        Dismiss();
+        _checkForUpdates?.Invoke();
     }
 
     private void OnQuitClick(object sender, RoutedEventArgs e)

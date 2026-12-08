@@ -1,4 +1,8 @@
 using System.Globalization;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using T3Quota.Core;
@@ -342,13 +346,30 @@ public sealed class QuotaCoreTests : IDisposable
         Assert.Equal("t3quota: lowest 42% remaining", QuotaFormatting.FormatStatusTooltip(42.2, CultureInfo.InvariantCulture));
 
         var now = new DateTimeOffset(2026, 11, 28, 12, 0, 0, TimeSpan.Zero);
-        Assert.Equal("Full quota available", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 100, null), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
+        Assert.Equal("Reset time unavailable", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 100, null), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
         Assert.Equal("Reset time unavailable", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 80, null), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
         Assert.Equal("Reset at 11:59 · waiting for new numbers", QuotaFormatting.FormatResetLabel(new Limit("1", "Session", 80, now.AddMinutes(-1)), now, TimeZoneInfo.Utc, CultureInfo.InvariantCulture));
 
         Assert.Equal("Checked just now", QuotaFormatting.FormatAgeLabel(now.AddSeconds(-20), now));
         Assert.Equal("Checked 7 min ago", QuotaFormatting.FormatAgeLabel(now.AddMinutes(-7), now));
         Assert.Equal("Checked 3 hr ago", QuotaFormatting.FormatAgeLabel(now.AddHours(-3), now));
+
+        Assert.Null(QuotaFormatting.FormatShortAgeLabel(now.AddSeconds(-45), now));
+        Assert.Equal("7m", QuotaFormatting.FormatShortAgeLabel(now.AddMinutes(-7), now));
+        Assert.Equal("3h", QuotaFormatting.FormatShortAgeLabel(now.AddHours(-3), now));
+        Assert.Equal("2d", QuotaFormatting.FormatShortAgeLabel(now.AddHours(-48), now));
+
+        Assert.Equal("Reset unknown", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Pro", 100, null), now));
+        Assert.Equal("Reset", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Session", 10, now.AddMinutes(-5)), now));
+        Assert.Equal("Resets in 35m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(35)), now));
+        Assert.Equal("Resets in 59m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddSeconds(3590)), now));
+        Assert.Equal("Resets in 2h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddHours(2)), now));
+        Assert.Equal("Resets in 1h 40m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(100)), now));
+        Assert.Equal("Resets in 3h 15m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddMinutes(195)), now));
+        Assert.Equal("Resets in 23h 48m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddHours(23.8)), now));
+        Assert.Equal("Resets in 3d", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddHours(72)), now));
+        Assert.Equal("Resets in 3d 23h", QuotaFormatting.FormatShortResetLabel(new Limit("1", "Weekly", 50, now.AddDays(4).AddMinutes(-1)), now));
+        Assert.Equal("Resets in 1m", QuotaFormatting.FormatShortResetLabel(new Limit("1", "5-hour limit", 50, now.AddSeconds(30)), now));
     }
 
     [Fact]
@@ -544,10 +565,10 @@ public sealed class QuotaCoreTests : IDisposable
     }
 
     [Fact]
-    public void Store_ToggleCompactLayout_PersistsTheChoice()
+    public void Store_SetViewMode_SwitchesAndPersists()
     {
         var t3Root = CreateT3Dir();
-        var settingsPath = Path.Combine(_tempRoot, "compact-settings.json");
+        var settingsPath = Path.Combine(_tempRoot, "view-mode-settings.json");
         var settingsStore = new SettingsStore(settingsPath);
         using var store = new QuotaStore(
             settingsStore,
@@ -555,11 +576,158 @@ public sealed class QuotaCoreTests : IDisposable
             installationFactory: s => new T3Installation(s, _ => null),
             initialSettings: new WidgetSettings { T3Home = t3Root });
 
-        Assert.False(store.Settings.CompactLayout);
-        store.ToggleCompactLayout();
-        Assert.True(store.Settings.CompactLayout);
-        Assert.True(settingsStore.Load().CompactLayout);
+        Assert.Equal(QuotaViewMode.Cards, store.Settings.ViewMode);
+        store.SetViewMode(QuotaViewMode.Dashboard);
+        Assert.Equal(QuotaViewMode.Dashboard, store.Settings.ViewMode);
+        store.SetViewMode(QuotaViewMode.Compact);
+        Assert.Equal(QuotaViewMode.Compact, settingsStore.Load().ViewMode);
         Assert.True(settingsStore.Load().CheckProvidersDirectly);
+    }
+
+    [Theory]
+    [InlineData("5-hour limit", "5-hour")]
+    [InlineData("Weekly limit", "Weekly")]
+    [InlineData("Weekly (Opus)", "Opus")]
+    [InlineData("Weekly", "Weekly")]
+    public void Limit_Name_NormalizesDashboardLabels(string label, string expected) =>
+        Assert.Equal(expected, new Limit("id", label, 50, null).Name);
+
+    [Fact]
+    public void SettingsStore_MigratesTheLegacyCompactFlag()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "legacy-settings.json");
+        File.WriteAllText(settingsPath, """{ "compactLayout": true }""");
+        var settingsStore = new SettingsStore(settingsPath);
+
+        var settings = settingsStore.Load();
+        Assert.Equal(QuotaViewMode.Compact, settings.ViewMode);
+
+        settings.ViewMode = QuotaViewMode.Dashboard;
+        settingsStore.Save(settings);
+        Assert.DoesNotContain("compactLayout", File.ReadAllText(settingsPath));
+        Assert.Equal(QuotaViewMode.Dashboard, settingsStore.Load().ViewMode);
+    }
+
+    [Fact]
+    public void SettingsStore_PersistsAutoUpdatePreference_AndLastCheckTimestamp()
+    {
+        var settingsPath = Path.Combine(_tempRoot, "update-settings.json");
+        var store = new SettingsStore(settingsPath);
+        Assert.True(store.Load().CheckForUpdatesAutomatically);
+        Assert.Null(store.GetLastUpdateCheckUtc());
+
+        var checkedAt = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
+        store.RecordUpdateCheckUtc(checkedAt);
+        Assert.Equal(checkedAt, store.GetLastUpdateCheckUtc());
+
+        var settings = store.Load();
+        settings.CheckForUpdatesAutomatically = false;
+        store.Save(settings);
+
+        Assert.False(store.Load().CheckForUpdatesAutomatically);
+        Assert.Equal(checkedAt, store.GetLastUpdateCheckUtc());
+        Assert.False(settings.RequiresQuotaRefresh(new WidgetSettings()));
+    }
+
+    [Fact]
+    public void ReleaseUpdater_ParsesReleases_VerifiesChecksums_AndGuardsPaths()
+    {
+        Assert.Equal(new Version(1, 2, 0), ReleaseUpdater.ParseReleaseVersion("v1.2.0"));
+        Assert.Null(ReleaseUpdater.ParseReleaseVersion("v1.2.0-rc.1"));
+        Assert.Null(ReleaseUpdater.ParseReleaseVersion("not-a-version"));
+
+        Assert.Equal(WindowsInstallOrigin.Scoop, ReleaseUpdater.DetectInstallOrigin(@"C:\Users\me\scoop\apps\t3quota\current\t3quota.exe"));
+        Assert.Equal("scoop update t3quota", ReleaseUpdater.PackageManagerCommand(WindowsInstallOrigin.Scoop));
+        Assert.Equal(WindowsInstallOrigin.Winget, ReleaseUpdater.DetectInstallOrigin(@"C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\YasirKhan36.t3quota_abc\t3quota.exe"));
+        Assert.Equal(WindowsInstallOrigin.Winget, ReleaseUpdater.DetectInstallOrigin(@"C:\Users\me\AppData\Local\Microsoft\WinGet\Links\t3quota.exe"));
+        Assert.Equal("winget upgrade YasirKhan36.t3quota", ReleaseUpdater.PackageManagerCommand(WindowsInstallOrigin.Winget));
+        Assert.Equal(WindowsInstallOrigin.Standalone, ReleaseUpdater.DetectInstallOrigin(@"C:\Users\me\AppData\Local\Programs\t3quota\t3quota.exe"));
+        Assert.Null(ReleaseUpdater.PackageManagerCommand(WindowsInstallOrigin.Standalone));
+
+        var customScoopDir = Path.Combine(_tempRoot, "custom-apps", "t3quota");
+        Directory.CreateDirectory(customScoopDir);
+        var customScoopExe = Path.Combine(customScoopDir, "t3quota.exe");
+        File.WriteAllText(customScoopExe, "exe");
+        File.WriteAllText(Path.Combine(customScoopDir, "manifest.json"), "{}");
+        File.WriteAllText(Path.Combine(customScoopDir, "install.json"), "{}");
+        Assert.Equal(WindowsInstallOrigin.Scoop, ReleaseUpdater.DetectInstallOrigin(customScoopExe));
+        Assert.Equal(
+            WindowsInstallOrigin.Winget,
+            ReleaseUpdater.DetectInstallOrigin(@"D:\Tools\t3quota\t3quota.exe", [@"D:\Tools\t3quota"]));
+        Assert.True(ReleaseUpdater.IsPrereleaseVersion("1.1.1-rc.1+abc123"));
+        Assert.False(ReleaseUpdater.IsPrereleaseVersion("1.1.1+abc123"));
+
+        var releaseJson = JsonSerializer.Serialize(new
+        {
+            tag_name = "v1.2.0",
+            draft = false,
+            prerelease = false,
+            html_url = "https://github.com/YasirKhan36/t3quota/releases/tag/v1.2.0",
+            body = "Dashboard and updates",
+            assets = new object[]
+            {
+                new { name = "t3quota-v1.2.0-windows-x64.zip" },
+                new { name = "t3quota-v1.2.0-windows-arm64.zip" },
+                new { name = "SHA256SUMS.txt" }
+            }
+        });
+
+        var x64Update = ReleaseUpdater.ParseLatestRelease(releaseJson, new Version(1, 1, 1), Architecture.X64);
+        Assert.NotNull(x64Update);
+        Assert.Equal("v1.2.0", x64Update.Tag);
+        Assert.Equal("t3quota-v1.2.0-windows-x64.zip", x64Update.AssetName);
+        Assert.Equal("https://github.com/YasirKhan36/t3quota/releases/download/v1.2.0/t3quota-v1.2.0-windows-x64.zip", x64Update.ArchiveUrl.AbsoluteUri);
+
+        var arm64Update = ReleaseUpdater.ParseLatestRelease(releaseJson, new Version(1, 1, 1), Architecture.Arm64);
+        Assert.NotNull(arm64Update);
+        Assert.Equal("t3quota-v1.2.0-windows-arm64.zip", arm64Update.AssetName);
+
+        Assert.Null(ReleaseUpdater.ParseLatestRelease(releaseJson, new Version(1, 2, 0), Architecture.X64));
+        Assert.NotNull(ReleaseUpdater.ParseLatestRelease(releaseJson, new Version(1, 2, 0), Architecture.X64, currentIsPrerelease: true));
+        Assert.Null(ReleaseUpdater.ParseLatestRelease(releaseJson, new Version(1, 3, 0), Architecture.X64));
+
+        var prereleaseJson = releaseJson.Replace("\"prerelease\":false", "\"prerelease\":true");
+        Assert.Null(ReleaseUpdater.ParseLatestRelease(prereleaseJson, new Version(1, 1, 1), Architecture.X64));
+
+        var payload = Encoding.UTF8.GetBytes("fake-zip-payload");
+        var expectedHex = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        var sums = $"{expectedHex}  t3quota-v1.2.0-windows-x64.zip\n{new string('0', 64)} *other.zip\n";
+        Assert.Equal(expectedHex, ReleaseUpdater.ParseExpectedSha256(sums, "t3quota-v1.2.0-windows-x64.zip"));
+        Assert.Equal(new string('0', 64), ReleaseUpdater.ParseExpectedSha256(sums, "other.zip"));
+        Assert.Null(ReleaseUpdater.ParseExpectedSha256(sums, "missing.zip"));
+
+        using (var ms = new MemoryStream(payload))
+            Assert.True(ReleaseUpdater.VerifySha256(ms, expectedHex));
+        using (var ms = new MemoryStream(payload))
+            Assert.False(ReleaseUpdater.VerifySha256(ms, new string('f', 64)));
+
+        var zipPath = Path.Combine(_tempRoot, "release.zip");
+        using (var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            var exeEntry = zip.CreateEntry("t3quota.exe");
+            using var writer = new StreamWriter(exeEntry.Open());
+            writer.Write("new-exe");
+        }
+        var extracted = Path.Combine(_tempRoot, "out", "t3quota.exe");
+        ReleaseUpdater.ExtractExecutableFromZip(zipPath, extracted);
+        Assert.Equal("new-exe", File.ReadAllText(extracted));
+
+        var badZipPath = Path.Combine(_tempRoot, "bad.zip");
+        using (var zip = ZipFile.Open(badZipPath, ZipArchiveMode.Create))
+        {
+            var nested = zip.CreateEntry("../t3quota.exe");
+            using var writer = new StreamWriter(nested.Open());
+            writer.Write("evil");
+        }
+        Assert.Throws<InvalidOperationException>(() =>
+            ReleaseUpdater.ExtractExecutableFromZip(badZipPath, Path.Combine(_tempRoot, "out2", "t3quota.exe")));
+
+        var fakeTemp = Path.Combine(_tempRoot, "tmp");
+        Directory.CreateDirectory(fakeTemp);
+        Assert.True(ReleaseUpdater.IsSafeCleanupDirectory(Path.Combine(fakeTemp, "t3quota-update-abc123"), fakeTemp));
+        Assert.False(ReleaseUpdater.IsSafeCleanupDirectory(Path.Combine(fakeTemp, "other-dir"), fakeTemp));
+        Assert.False(ReleaseUpdater.IsSafeCleanupDirectory(Path.Combine(fakeTemp, "t3quota-update-abc", "nested"), fakeTemp));
+        Assert.False(ReleaseUpdater.IsSafeCleanupDirectory(fakeTemp, fakeTemp));
     }
 
     private QuotaStore CreateStore(string t3Root, ILiveReader claudeReader, Action<WidgetSettings>? configure = null)

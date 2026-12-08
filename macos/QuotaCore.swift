@@ -20,6 +20,12 @@ struct Limit: Identifiable, Equatable {
         hasReset(at: now) ? 100 : remaining
     }
 
+    /// Concise window name for dashboard tiles: "5-hour", "Weekly", or "Opus" (from "Weekly (Opus)").
+    var name: String {
+        if let qualifier = parentheticalQualifier { return qualifier }
+        return label.hasSuffix(" limit") ? String(label.dropLast(" limit".count)) : label
+    }
+
     /// A two-to-four character label for the compact view: "5h", "Wk", "Opus".
     var shortLabel: String {
         switch label {
@@ -28,21 +34,46 @@ struct Limit: Identifiable, Equatable {
         case "Monthly": return "Mo"
         case "Session": return "Sess"
         default:
-            if let open = label.firstIndex(of: "("), let close = label.lastIndex(of: ")"), open < close {
-                return String(label[label.index(after: open)..<close])
-            }
+            if let qualifier = parentheticalQualifier { return qualifier }
             if label.hasSuffix("-hour limit") { return label.replacingOccurrences(of: "-hour limit", with: "h") }
             if label.hasSuffix("-day limit") { return label.replacingOccurrences(of: "-day limit", with: "d") }
             return String(label.prefix(4))
         }
     }
 
+    private var parentheticalQualifier: String? {
+        guard let open = label.firstIndex(of: "("),
+              let close = label.lastIndex(of: ")"),
+              open < close else { return nil }
+        return nonEmpty(String(label[label.index(after: open)..<close]))
+    }
+
     func resetLabel(at now: Date, calendar: Calendar = .current) -> String {
-        guard let resets else { return remaining >= 100 ? "Full quota available" : "Reset time unavailable" }
+        guard let resets else { return "Reset time unavailable" }
         let time = resets.formatted(date: .omitted, time: .shortened)
         if resets <= now { return "Reset at \(time) · waiting for new numbers" }
         if calendar.isDate(resets, inSameDayAs: now) { return "Resets at \(time)" }
         return "Resets \(resets.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
+    }
+
+    /// A dashboard countdown in whole minutes, hours and minutes, or days and hours.
+    /// Rounds down, omits a zero trailing unit, and shows at least one minute until the reset.
+    func shortResetLabel(at now: Date) -> String {
+        guard let resets else { return "Reset unknown" }
+        let seconds = resets.timeIntervalSince(now)
+        if seconds <= 0 { return "Reset" }
+        let totalMinutes = max(1, Int(floor(seconds / 60)))
+        if totalMinutes < 60 { return "Resets in \(totalMinutes)m" }
+
+        let totalHours = totalMinutes / 60
+        if totalHours < 24 {
+            let minutes = totalMinutes % 60
+            return minutes == 0 ? "Resets in \(totalHours)h" : "Resets in \(totalHours)h \(minutes)m"
+        }
+
+        let days = totalHours / 24
+        let hours = totalHours % 24
+        return hours == 0 ? "Resets in \(days)d" : "Resets in \(days)d \(hours)h"
     }
 }
 
@@ -75,6 +106,15 @@ enum Staleness {
             let style: Date.FormatStyle.DateStyle = calendar.isDate(checked, inSameDayAs: now) ? .omitted : .abbreviated
             return "Checked \(checked.formatted(date: style, time: .shortened))"
         }
+    }
+
+    /// Quiet per-provider age for the dashboard: omitted under a minute so fresh providers stay uncluttered.
+    static func shortAgeLabel(since checked: Date, at now: Date) -> String? {
+        let seconds = max(0, now.timeIntervalSince(checked))
+        if seconds < 60 { return nil }
+        if seconds < 3600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86400 { return "\(Int(seconds / 3600))h" }
+        return "\(Int(seconds / 86400))d"
     }
 }
 
@@ -360,6 +400,16 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the popover lays out providers. Stored by raw value, so cases may be added but not renamed.
+enum QuotaViewMode: String, CaseIterable {
+    /// A card per provider with a bar, percent, and reset time for each window.
+    case cards
+    /// A square tile per window with the percent inside a ring gauge.
+    case dashboard
+    /// One line per provider with up to three windows inline.
+    case compact
+}
+
 struct WidgetSettings: Equatable {
     var t3Home: String?
     var instances: [Provider: String] = [:]
@@ -368,8 +418,7 @@ struct WidgetSettings: Equatable {
     var monochromeAccent = false
     /// Ask providers for quota directly (Claude Code's sign-in, the Codex CLI) instead of only reading T3's cache.
     var checkProvidersDirectly = true
-    /// Show one line per provider with no bars.
-    var compactLayout = false
+    var viewMode: QuotaViewMode = .cards
 
     static func load(from defaults: UserDefaults = .standard) -> Self {
         var settings = Self(t3Home: nonEmpty(defaults.string(forKey: "T3Home")))
@@ -387,7 +436,12 @@ struct WidgetSettings: Equatable {
         }
         settings.monochromeAccent = defaults.bool(forKey: "MonochromeAccent")
         settings.checkProvidersDirectly = defaults.object(forKey: "CheckProvidersDirectly") == nil || defaults.bool(forKey: "CheckProvidersDirectly")
-        settings.compactLayout = defaults.bool(forKey: "CompactLayout")
+        if let mode = defaults.string(forKey: "ViewMode").flatMap(QuotaViewMode.init(rawValue:)) {
+            settings.viewMode = mode
+        } else if defaults.bool(forKey: "CompactLayout") {
+            // 1.1.0 stored the compact view as a flag.
+            settings.viewMode = .compact
+        }
         return settings
     }
 
@@ -400,7 +454,8 @@ struct WidgetSettings: Equatable {
         defaults.set(appearance.rawValue, forKey: "Appearance")
         defaults.set(monochromeAccent, forKey: "MonochromeAccent")
         defaults.set(checkProvidersDirectly, forKey: "CheckProvidersDirectly")
-        defaults.set(compactLayout, forKey: "CompactLayout")
+        defaults.set(viewMode.rawValue, forKey: "ViewMode")
+        defaults.removeObject(forKey: "CompactLayout")
     }
 
     func requiresQuotaRefresh(comparedTo previous: WidgetSettings) -> Bool {

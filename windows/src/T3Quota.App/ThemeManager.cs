@@ -133,12 +133,16 @@ internal sealed class ThemeManager : IDisposable
         SetBrush(resources, "AppSurfaceBrush", isDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF9, 0xF9, 0xF9));
         SetBrush(resources, "AppBorderBrush", isDark ? Color.FromRgb(0x36, 0x36, 0x36) : Color.FromRgb(0xDD, 0xDD, 0xDD));
         SetBrush(resources, "CardFillBrush", isDark ? Color.FromArgb(0x0C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x08, 0x00, 0x00, 0x00));
+        SetBrush(resources, "CardHoverBrush", isDark ? Color.FromArgb(0x15, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
         SetBrush(resources, "CardStrokeBrush", isDark ? Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x16, 0x00, 0x00, 0x00));
         SetBrush(resources, "DividerBrush", isDark ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x16, 0x00, 0x00, 0x00));
         SetBrush(resources, "PrimaryTextBrush", isDark ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x1A, 0x1A, 0x1A));
         SetBrush(resources, "SecondaryTextBrush", isDark ? Color.FromRgb(0xA6, 0xA6, 0xA6) : Color.FromRgb(0x61, 0x61, 0x61));
         SetBrush(resources, "TrackBrush", isDark ? Color.FromArgb(0x21, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0x00, 0x00, 0x00));
         SetBrush(resources, "ProgressFillBrush", isDark ? Color.FromArgb(0xA3, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x94, 0x00, 0x00, 0x00));
+        // A ring is thinner and shorter than a bar, so it needs more contrast to read as progress.
+        SetBrush(resources, "RingTrackBrush", isDark ? Color.FromArgb(0x29, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1F, 0x00, 0x00, 0x00));
+        SetBrush(resources, "RingFillBrush", isDark ? Color.FromArgb(0xD9, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xC7, 0x00, 0x00, 0x00));
         SetBrush(resources, "LowWarningBrush", isDark ? Color.FromRgb(0xFB, 0x92, 0x3C) : Color.FromRgb(0xEA, 0x58, 0x0C));
         SetBrush(resources, "IconHoverBrush", isDark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x14, 0x00, 0x00, 0x00));
         SetBrush(resources, "FooterBarBrush", isDark ? Color.FromRgb(0x27, 0x27, 0x27) : Color.FromRgb(0xF3, 0xF3, 0xF3));
